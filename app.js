@@ -470,21 +470,14 @@ var CanvasStage = class {
     this._activeCount = 0;
     const loop = () => {
       if (document.hidden) {
+        this._frameTimer = setTimeout(loop, 500);
         return;
       }
       const busy = this._activeCount > 0 || this._knobsMoving();
       this.drawElements();
-      if (this._frameTimer) {
-        clearTimeout(this._frameTimer);
-      }
       this._frameTimer = setTimeout(loop, busy ? 10 : 250);
     };
     this._frameTimer = setTimeout(loop, 10);
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden && !this._frameTimer) {
-        this._frameTimer = setTimeout(loop, 10);
-      }
-    });
   }
   /* Any joystick whose knob is not centred? (used to pick the fast tick) */
   _knobsMoving() {
