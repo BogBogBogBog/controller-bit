@@ -1969,7 +1969,7 @@ var sw = "service-worker.js";
 if (navigator.serviceWorker) {
   navigator.serviceWorker.register(
     sw,
-    { scope: "/controller-bit/" }
+    { scope: "/controller-bit/", updateViaCache: "none" }
   ).then((registration) => {
     registration.onupdatefound = () => {
       const installingWorker = registration.installing;
