@@ -27,9 +27,35 @@ class CanvasStage {
 
         console.debug("Created canvas", this.canvas);
 
-        setInterval(() => {
+        /* On-demand repaint (FIX.md #9): 10 ms while a control/knob is
+         * animating (active press or non-centred joystick), otherwise a
+         * lazy 250 ms tick; paused entirely when the page is hidden. */
+        this._activeCount = 0;
+        const loop = () => {
+            if (document.hidden) { return; }
+            const busy = this._activeCount > 0 || this._knobsMoving();
             this.drawElements();
-        }, 10);
+            if (this._frameTimer) { clearTimeout(this._frameTimer); }
+            this._frameTimer = setTimeout(loop, busy ? 10 : 250);
+        };
+        this._frameTimer = setTimeout(loop, 10);
+        document.addEventListener("visibilitychange", () => {
+            if (!document.hidden && !this._frameTimer) { this._frameTimer = setTimeout(loop, 10); }
+        });
+    }
+
+    /* Any joystick whose knob is not centred? (used to pick the fast tick) */
+    _knobsMoving() {
+        for (const el of this.registeredElements) {
+            if (el instanceof GamepadJoystick && (el.mouseX !== 0 || el.mouseY !== 0)) { return true; }
+        }
+        return false;
+    }
+
+    /* Called by TouchElement/external-input state changes so the next frame
+     * runs at the fast cadence while something is animating. */
+    notifyActivity(delta) {
+        this._activeCount = Math.max(0, this._activeCount + delta);
     }
 
     /* Orientation probe (W6): shared by layout selection. */
@@ -86,17 +112,22 @@ class CanvasStage {
         }
     }
 
-    /* Draws all touches on the screen, used to debug */
+    /* Draws all touches on the screen, used to debug.
+     * Colour index by position, not touch id (FIX.md #15): ids can be any
+     * number, colours[6] is undefined and paints black blobs. */
     drawTouches(e) {
         const colors = ["200, 0, 0", "0, 200, 0", "0, 0, 200", "200, 200, 0", "200, 200, 200"]
-        for (const [identifier, touch] of Object.entries(this.touches)) {
+        const ids = Object.keys(this.touches);
+        for (let i = 0; i < ids.length; i++) {
+            const touch = this.touches[ids[i]];
+            const color = colors[i % colors.length];
             this.#ctx.beginPath();
             this.#ctx.arc(touch.x * this.#dpi, touch.y * this.#dpi, 20 * this.#dpi, 0, 2*Math.PI, true);
-            this.#ctx.fillStyle = `rgba(${colors[identifier]}, 0.2)`;
+            this.#ctx.fillStyle = `rgba(${color}, 0.2)`;
             this.#ctx.fill();
 
             this.#ctx.lineWidth = 2.0;
-            this.#ctx.strokeStyle = `rgba(${colors[identifier]}, 0.8)`;
+            this.#ctx.strokeStyle = `rgba(${color}, 0.8)`;
             this.#ctx.stroke();
         }
     }
@@ -237,6 +268,9 @@ class TouchElement extends Element {
         let eState = e.type == "start";
         if ((eState !== this.isActive) && (this.touchCount == 0)) {
             this.isActive = eState;
+            if (this.gamepad && this.gamepad.notifyActivity) {
+                this.gamepad.notifyActivity(eState ? 1 : -1);
+            }
             if (doCallbacks) {
                 this.gamepad.handleTouchEventCallbacks(this.createTouchEventObject(
                     this.isActive ? "touchstart" : "touchend"
@@ -702,14 +736,16 @@ export class Gamepad {
     /* Initialize gamepad with a predefined layout.
      * Orientation-aware (W6): portrait variants for layouts 1/2/4; layout 9
      * keeps its landscape arrangement. User overrides from the layout editor
-     * (W9) are applied on top of either variant. */
+     * (W9) are stored per orientation (FIX.md #5) so dragged landscape
+     * positions never leak into portrait. */
     setGamepadLayout(variant) {
         console.debug(`Setting the gamepad layout to ${variant}, deleting all current elements.`);
         this.currentLayoutId = variant;
         this.removeAllElements();
         const portrait = this.stage.isPortrait();
+        this.currentOrientationKey = variant + (portrait ? ":p" : "");
         const source = (portrait && LAYOUTS_PORTRAIT[variant]) ? LAYOUTS_PORTRAIT[variant] : (LAYOUTS[variant] || []);
-        const rows = applyCustom(variant, source, loadCustom());
+        const rows = applyCustom(this.currentOrientationKey, source, loadCustom());
         for (const row of rows) {
             let element;
             if (row.kind === "square") {
@@ -747,12 +783,13 @@ export class Gamepad {
     }
 
     /* Set the pressed/active visual state of an on-screen control by id.
-     * The next 10ms stage redraw reflects it (gamepad.js draw loop). */
+     * The redraw loop picks it up (fast cadence while active). */
     setElementActive(id, isActive) {
         const element = this.#findElement(id);
         if (!element) { return; }
         if (element.isActive !== isActive) {
             element.isActive = isActive;
+            this.notifyActivity(isActive ? 1 : -1);
         }
     }
 

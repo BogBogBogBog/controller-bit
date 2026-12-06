@@ -66,8 +66,10 @@ export function initShell(deps) {
     } catch (e) {
         try { media.addListener(applyTheme); } catch (e2) { /* very old */ }
     }
+    /* getThemeMode normalises corrupt values to auto (FIX.md #13) */
+    const activeMode = getThemeMode();
     for (const chip of document.querySelectorAll(".theme-chip")) {
-        chip.classList.toggle("on", chip.dataset.mode === getThemeMode());
+        chip.classList.toggle("on", chip.dataset.mode === activeMode);
         chip.addEventListener("click", () => {
             setThemeMode(chip.dataset.mode);
             applyTheme();

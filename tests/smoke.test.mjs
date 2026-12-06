@@ -325,7 +325,7 @@ test("layout editor model: override round-trip, reset, corrupt storage, clamp", 
     // clear restores
     editor.clearLayout("1");
     assert.deepEqual(editor.applyCustom("1", rows, editor.loadCustom()), rows);
-    // clamp keeps virtual coords in range
+    // clamp keeps virtual coords in range (default bounds)
     assert.equal(editor.clampVirtual(100), 60);
     assert.equal(editor.clampVirtual(-100), -60);
     // corrupt storage handled by loadCustom
@@ -379,4 +379,44 @@ test("service worker v2: network-first for navigations, skipWaiting/claim, singl
     assert.ok(!sw.includes("cacheWhitelist"), "old buggy whitelist logic still present");
     // URLS still concrete
     assert.ok(!sw.includes("{{"), "unresolved template marker");
+});
+
+/* ------------------------------------- FIX.md fix-verification tests */
+
+test("FIX 1+2: GATT queue is FIFO and dead writes are caught", () => {
+    // source-level pins: uBit.js uses shift() (FIFO) not pop(), guards on
+    // length, and wraps jobs in a caught promise; disconnect flushes.
+    const ubit = fs.readFileSync(path.join(ROOT, "src", "js", "uBit.js"), "utf8");
+    assert.ok(ubit.includes(".shift()"), "queue must be FIFO (shift), not pop()");
+    assert.ok(ubit.includes(".length === 0"), "queue guard must use length");
+    assert.ok(!ubit.includes(".pop()()"), "old LIFO invocation still present");
+    assert.ok(ubit.includes(".catch("), "dead writes must be caught");
+    assert.ok(ubit.includes("flushGattEventQueue"), "disconnect must flush the queue");
+});
+
+test("FIX 4: UART stream is gated to layout 9 only", () => {
+    const main = fs.readFileSync(path.join(ROOT, "src", "js", "main.js"), "utf8");
+    // the touch->UART handler must bail unless the current layout is 9
+    const handler = main.match(/UART joystick stream[\s\S]*?gamepad\.onTouchEvent\(([\s\S]*?)\}\);/);
+    assert.ok(handler, "UART handler block not found");
+    assert.ok(handler[1].includes('currentLayoutId !== "9"'), "UART not gated to layout 9");
+});
+
+test("FIX 5/6: overrides are per-orientation and clamp uses live aspect bounds", () => {
+    const gamepad = fs.readFileSync(path.join(ROOT, "src", "js", "gamepad.js"), "utf8");
+    assert.ok(gamepad.includes('currentOrientationKey = variant + (portrait ? ":p" : "")'),
+        "overrides must be keyed per orientation");
+    const main = fs.readFileSync(path.join(ROOT, "src", "js", "main.js"), "utf8");
+    assert.ok(main.includes("virtualBounds(canvas.width, canvas.height)"),
+        "drag clamp must use live canvas bounds");
+    // reset clears both orientation keys
+    assert.ok((main.match(/clearLayout\(gamepad\.currentLayoutId \+ ":p"\)/) || []).length === 1,
+        "reset must clear the portrait key too");
+    // pure helper: aspect-derived bounds
+    const wide = editor.virtualBounds(1920, 1080);
+    const tall = editor.virtualBounds(1080, 1920);
+    assert.ok(wide.max > 60, "landscape bounds should allow x beyond 60");
+    assert.ok(tall.max < 60, "portrait x bounds must be tighter than 60");
+    const fallback = editor.virtualBounds(0, 0);
+    assert.equal(fallback.max, 60, "degenerate size falls back to legacy bounds");
 });

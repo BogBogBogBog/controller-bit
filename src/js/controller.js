@@ -187,6 +187,10 @@ export function rumble(durationMs = 5, strength = 0.5) {
 
 function poll() {
     if (!state.running) { return; }
+    /* Some platforms don't report a connected pad until its first button
+     * press, so keep trying to claim one (FIX.md #10) instead of only
+     * checking at start()/gamepadconnected. */
+    if (state.activeIndex === null) { chooseActive(); }
     const pad = activeGamepad();
     if (pad) {
         const dz = getDeadzone();

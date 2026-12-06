@@ -30,6 +30,10 @@ function save(custom) {
  *  - rows with override.removed = true are dropped
  *  - overrides keyed "add:<kind>:<control>:<ts>" with .add set are appended
  *    as new rows (the layout editor's Add button)
+ *
+ * Overrides are stored PER ORIENTATION (FIX.md #5): callers pass the
+ * storage key, gamepad.js uses layoutId for landscape and layoutId+":p"
+ * for portrait, so dragged landscape positions never leak into portrait.
  */
 export function applyCustom(layoutId, rows, custom) {
     const over = custom[layoutId];
@@ -87,7 +91,18 @@ export function virtualToFraction(vx, vy) {
     return { fx: vx / 100, fy: vy / 100 };
 }
 
-/** Clamp a virtual coordinate into the drawable range. */
-export function clampVirtual(v, min = -60, max = 60) {
-    return Math.max(min, Math.min(max, v));
+/** Clamp a virtual coordinate into bounds computed from the live canvas
+ * aspect (FIX.md #6: fixed ±60 let controls land off-screen in portrait).
+ * In virtual units the visible half-width is (width/height)*50, so allow a
+ * little overshoot (half a control) past the edge. */
+export function virtualBounds(width, height, margin = 12) {
+    if (!width || !height || width <= 0 || height <= 0) {
+        return { min: -60, max: 60 };
+    }
+    const half = (width / height) * 50 + margin;
+    return { min: -half, max: half };
+}
+
+export function clampVirtual(v, bounds = { min: -60, max: 60 }) {
+    return Math.max(bounds.min, Math.min(bounds.max, v));
 }

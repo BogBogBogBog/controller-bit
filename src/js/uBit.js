@@ -48,8 +48,22 @@ class BluetoothService {
     SERVICE_UUID = null;
 
     static doGattEvent() {
-        if (BluetoothService.gattEventQueue <= 0) { return; }
-        BluetoothService.gattEventQueue.pop()();
+        /* FIFO shift (was pop/LIFO: rapid taps reached the micro:bit in
+         * reverse order, leaving stuck buttons - FIX.md #1). The queued
+         * write may reject if the device vanished; swallow it so dead
+         * writes don't storm the console with unhandled rejections
+         * (FIX.md #2). */
+        if (BluetoothService.gattEventQueue.length === 0) { return; }
+        const job = BluetoothService.gattEventQueue.shift();
+        Promise.resolve()
+            .then(job)
+            .catch((e) => console.debug("GATT write dropped:", e && e.message));
+    }
+
+    /* Drop everything queued - called when the device disconnects, so a
+     * dead characteristic never replays stale button states on reconnect. */
+    static flushGattEventQueue() {
+        BluetoothService.gattEventQueue.length = 0;
     }
 }
 
@@ -154,6 +168,7 @@ export class uBitBLE {
 
     #onDisconnect(e) {
         console.debug("Device disconnected", e);
+        BluetoothService.flushGattEventQueue();
         for (let i = 0; i < this.onDisconnectCallback.length; i++) {
             this.onDisconnectCallback[i]();
         }

@@ -89,7 +89,15 @@ if (!NO_BUMP && !DRY_RUN) {
     const [maj, min, pat] = oldVersion.split(".").map(Number);
     pkg.version = `${maj}.${min}.${pat + 1}`;
     fs.writeFileSync(path.join(ROOT, "package.json"), JSON.stringify(pkg, null, 2) + "\n");
-    git(["add", "package.json"]);
+    // keep package-lock.json in sync (FIX.md #8): update both version fields
+    const lockPath = path.join(ROOT, "package-lock.json");
+    if (fs.existsSync(lockPath)) {
+        const lock = JSON.parse(fs.readFileSync(lockPath, "utf8"));
+        lock.version = pkg.version;
+        if (lock.packages && lock.packages[""]) { lock.packages[""].version = pkg.version; }
+        fs.writeFileSync(lockPath, JSON.stringify(lock, null, 2) + "\n");
+    }
+    git(["add", "package.json", "package-lock.json"]);
     git(["commit", "-m", `chore: version bump v${pkg.version} for deploy`]);
     console.log(`> bumped version ${oldVersion} -> ${pkg.version} (committed to main)`);
 }

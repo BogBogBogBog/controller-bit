@@ -270,12 +270,15 @@ ubit.onDisconnect(() => {
 });
 
 
-/* UART joystick stream (layout 9 only). Touch joystick elements have ids
- * "left"/"right"; layout 4's external-joystick element is "stick" and must
- * never reach this (PLAN 4.3, edge 6.19). Touch events carry x/y; external
- * controller stick sends discrete events only (PLAN 2.19). */
+/* UART joystick stream - layout 9 ONLY (FIX.md #4: enforce the guard so a
+ * user-added joystick in another layout can never feed the UART stream,
+ * which would fight the MES_DPAD firmware). Touch joystick elements have
+ * ids "left"/"right" in layout 9; layout 4's element is "stick". Touch
+ * events carry x/y; the external controller stick sends discrete events
+ * only (PLAN 2.19). */
 let gamepadJoysickState = {};
 gamepad.onTouchEvent(e => {
+    if (gamepad.currentLayoutId !== "9") { return; }
     if (e.id === "right") {
         gamepadJoysickState.x = e.x;
     }
@@ -492,17 +495,18 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
 
     removeBtn.addEventListener("click", () => {
         if (!selectedId) { return; }
-        const over = layouteditor.loadCustom()[gamepad.currentLayoutId] || {};
+        const over = layouteditor.loadCustom()[gamepad.currentOrientationKey] || {};
         const count = Object.keys(over).length + gamepad.registeredElements.length;
         if (count <= 1) { return; } // never leave an empty layout
-        // removal = mark with scale 0 (kept out of custom removal complexity)
-        layouteditor.setElementOverride(gamepad.currentLayoutId, selectedId, { x: 0, y: 0, scale: 0.0001, removed: true });
+        layouteditor.setElementOverride(gamepad.currentOrientationKey, selectedId, { removed: true });
         gamepad.refreshLayout();
         selectedId = null;
     });
 
+    /* Reset clears BOTH orientation keys for this layout (FIX.md #5). */
     resetBtn.addEventListener("click", () => {
         layouteditor.clearLayout(gamepad.currentLayoutId);
+        layouteditor.clearLayout(gamepad.currentLayoutId + ":p");
         gamepad.refreshLayout();
         selectedId = null;
     });
@@ -512,9 +516,17 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
         if (!kind) { return; }
         const isStick = kind === "joystick";
         const id = isStick ? "stick" : kind;
+        /* refuse duplicates: two rows with one id would double-fire BLE
+         * events and confuse Remove (FIX.md #3) */
+        const exists = gamepad.registeredElements.some(el => el.id === id);
+        if (exists) {
+            notif_warn(`A control "${id}" is already on this layout.`);
+            addSelect.value = "";
+            return;
+        }
         // add = pre-seed a custom override so refreshLayout includes it;
         // gamepad.setGamepadLayout unions preset rows with custom-only rows
-        layouteditor.setElementOverride(gamepad.currentLayoutId, `add:${id}:${Date.now()}`, { x: 0, y: 0, scale: 1, add: isStick ? "joystick" : "button", control: id });
+        layouteditor.setElementOverride(gamepad.currentOrientationKey, `add:${id}:${Date.now()}`, { x: 0, y: 0, scale: 1, add: isStick ? "joystick" : "button", control: id });
         gamepad.refreshLayout();
         addSelect.value = "";
     });
@@ -535,6 +547,9 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
     canvas.addEventListener("pointerdown", (e) => {
         if (!gamepad.editMode) { return; }
         e.preventDefault();
+        /* capture the pointer so drags survive leaving the canvas/window
+         * (FIX.md #7) */
+        try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* old browsers */ }
         const target = gamepad.stage.getTarget(e.clientX, e.clientY);
         selectedId = target ? target.id : null;
         if (target) {
@@ -547,15 +562,18 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
         e.preventDefault();
         const p = toVirtual(e.clientX, e.clientY);
         /* delta from drag start, in virtual units (fx/fy are fractions of
-         * canvas height; virtual units are percent-of-height) */
-        const nx = layouteditor.clampVirtual(dragging.origX + (p.fx - dragging.startFx) * 100);
-        const ny = layouteditor.clampVirtual(dragging.origY + (p.fy - dragging.startFy) * 100);
+         * canvas height; virtual units are percent-of-height). Bounds come
+         * from the live canvas aspect so controls stay reachable
+         * (FIX.md #6). */
+        const bounds = layouteditor.virtualBounds(canvas.width, canvas.height);
+        const nx = layouteditor.clampVirtual(dragging.origX + (p.fx - dragging.startFx) * 100, bounds);
+        const ny = layouteditor.clampVirtual(dragging.origY + (p.fy - dragging.startFy) * 100, bounds);
         dragging.curX = nx; dragging.curY = ny;
     });
     const endDrag = () => {
         if (!dragging) { return; }
         if (typeof dragging.curX === "number") {
-            layouteditor.setElementOverride(gamepad.currentLayoutId, dragging.id,
+            layouteditor.setElementOverride(gamepad.currentOrientationKey, dragging.id,
                 { x: dragging.curX, y: dragging.curY });
             gamepad.refreshLayout();
         }

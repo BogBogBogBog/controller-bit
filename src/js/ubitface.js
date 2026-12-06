@@ -72,7 +72,7 @@ export function createUbitFace(document) {
         el: root,
         /** Show the idle face (and breathing when motion allowed). */
         idle() {
-            if (pulseTimer) { clearInterval(pulseTimer); pulseTimer = null; }
+            if (pulseTimer) { clearTimeout(pulseTimer); pulseTimer = null; }
             applyPattern(IDLE_PATTERN);
             root.classList.add("idle");
             dots.forEach((d, i) => d.classList.toggle("breathe", !reducedMotion && !!IDLE_PATTERN[Math.floor(i / FACE_SIZE)][i % FACE_SIZE]));
