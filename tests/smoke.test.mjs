@@ -342,3 +342,41 @@ test("onboarding: steps defined, seen/done helpers persist", () => {
     assert.equal(shell.onboardingSeen(), true);
     globalThis.localStorage.clear();
 });
+
+test("layout editor applyCustom: removes rows and appends added controls", () => {
+    globalThis.localStorage.clear();
+    const rows = [
+        { kind: "button", id: "A", x: 10, y: 20, shape: "round", keyboardButton: "A" },
+        { kind: "button", id: "B", x: 30, y: 40, shape: "round", keyboardButton: "B" },
+    ];
+    // removal: row with removed=true disappears
+    editor.setElementOverride("1", "A", { removed: true });
+    let applied = editor.applyCustom("1", rows, editor.loadCustom());
+    assert.equal(applied.length, 1);
+    assert.equal(applied[0].id, "B");
+    // add: 'add:button:3:<ts>' override appends a new control
+    editor.setElementOverride("1", "add:button:3:123", { add: "button", control: "3", x: 5, y: 5 });
+    applied = editor.applyCustom("1", rows, editor.loadCustom());
+    assert.equal(applied.length, 2);
+    const added = applied.find(r => r.id === "3");
+    assert.ok(added, "added control missing");
+    assert.equal(added.kind, "button");
+    assert.equal(added.keyboardButton, "3");
+    // clear restores the pristine preset
+    editor.clearLayout("1");
+    assert.deepEqual(editor.applyCustom("1", rows, editor.loadCustom()), rows);
+    globalThis.localStorage.clear();
+});
+
+test("service worker v2: network-first for navigations, skipWaiting/claim, single-cache activate", () => {
+    const sw = fs.readFileSync(path.join(DIST, "service-worker.js"), "utf8");
+    assert.ok(sw.includes("mode === 'navigate'"), "navigation network-first missing");
+    assert.ok(sw.includes("skipWaiting"), "skipWaiting missing (stale-SW bug)");
+    assert.ok(sw.includes("clients.claim"), "clients.claim missing");
+    // the old inverted whitelist bug must be gone: activate deletes every
+    // cache that is not CACHE_NAME
+    assert.ok(sw.includes("key !== CACHE_NAME"), "activate must delete non-current caches");
+    assert.ok(!sw.includes("cacheWhitelist"), "old buggy whitelist logic still present");
+    // URLS still concrete
+    assert.ok(!sw.includes("{{"), "unresolved template marker");
+});

@@ -3,53 +3,69 @@ var VERSION = '{{ VERSION }}'              // Version of the off-line cache (cha
 var CACHE_NAME = APP_PREFIX + VERSION
 var URLS = ["{{ CACHE_FILES }}"]  // This will be replaced by the deploy-script
 
+/*
+ * Update strategy (fixes the "stale app forever" bug):
+ *  - HTML navigations: network-first, cache fallback (updates reach users)
+ *  - everything else: cache-first, then network, then cache the response
+ *  - skipWaiting + clients.claim: the new service worker takes over
+ *    immediately instead of waiting for every tab to close
+ *  - activate: delete every cache that is not the current one
+ */
+
 // Respond with cached resources
 self.addEventListener('fetch', function (e) {
-  console.log('fetch request : ' + e.request.url)
+  var req = e.request;
+  if (req.mode === 'navigate' || (req.method === 'GET' && req.headers.get('accept') && req.headers.get('accept').includes('text/html'))) {
+    // network-first for the app shell so deploys land immediately
+    e.respondWith(
+      fetch(req).then(function (response) {
+        var copy = response.clone();
+        caches.open(CACHE_NAME).then(function (cache) { cache.put(req, copy); });
+        return response;
+      }).catch(function () {
+        return caches.match(req).then(function (cached) {
+          return cached || caches.match('/controller-bit/');
+        });
+      })
+    );
+    return;
+  }
   e.respondWith(
-    caches.match(e.request).then(function (request) {
-      if (request) { // if cache is available, respond with cache
-        console.log('responding with cache : ' + e.request.url)
-        return request
-      } else {       // if there are no cache, try fetching request
-        console.log('file is not cached, fetching : ' + e.request.url)
-        return fetch(e.request)
-      }
-
-      // You can omit if/else for console.log & put one line below like this too.
-      // return request || fetch(e.request)
+    caches.match(req).then(function (cached) {
+      if (cached) { return cached; }
+      return fetch(req).then(function (response) {
+        if (response.ok && new URL(req.url).origin === self.location.origin) {
+          var copy = response.clone();
+          caches.open(CACHE_NAME).then(function (cache) { cache.put(req, copy); });
+        }
+        return response;
+      });
     })
   )
 })
 
-// Cache resources
+// Take over as soon as the new service worker is ready
 self.addEventListener('install', function (e) {
   e.waitUntil(
     caches.open(CACHE_NAME).then(function (cache) {
-      console.log('installing cache : ' + CACHE_NAME)
-      return cache.addAll(URLS)
+      return cache.addAll(URLS);
+    }).then(function () {
+      return self.skipWaiting();
     })
   )
 })
 
-// Delete outdated caches
 self.addEventListener('activate', function (e) {
   e.waitUntil(
     caches.keys().then(function (keyList) {
-      // `keyList` contains all cache names under your username.github.io
-      // filter out ones that has this app prefix to create white list
-      var cacheWhitelist = keyList.filter(function (key) {
-        return key.indexOf(APP_PREFIX)
-      })
-      // add current cache name to white list
-      cacheWhitelist.push(CACHE_NAME)
-
-      return Promise.all(keyList.map(function (key, i) {
-        if (cacheWhitelist.indexOf(key) === -1) {
-          console.log('deleting cache : ' + keyList[i] )
-          return caches.delete(keyList[i])
+      // delete every cache that is not the current one (old versions included)
+      return Promise.all(keyList.map(function (key) {
+        if (key !== CACHE_NAME) {
+          return caches.delete(key)
         }
       }))
+    }).then(function () {
+      return self.clients.claim();
     })
   )
 })

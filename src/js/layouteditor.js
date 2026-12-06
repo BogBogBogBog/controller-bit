@@ -23,19 +23,44 @@ function save(custom) {
     try { localStorage.setItem(KEY, JSON.stringify(custom)); } catch (e) { /* ignore */ }
 }
 
-/** Apply a saved override to a layout descriptor list (returns a new list). */
+/**
+ * Apply a saved override to a layout descriptor list (returns a new list).
+ * Semantics:
+ *  - patch existing rows by id (x/y/scale)
+ *  - rows with override.removed = true are dropped
+ *  - overrides keyed "add:<kind>:<control>:<ts>" with .add set are appended
+ *    as new rows (the layout editor's Add button)
+ */
 export function applyCustom(layoutId, rows, custom) {
     const over = custom[layoutId];
     if (!over) { return rows; }
-    return rows.map(row => {
+    const out = [];
+    for (const row of rows) {
         const o = over[row.id];
-        if (!o) { return row; }
-        return Object.assign({}, row, {
+        if (o && o.removed) { continue; }
+        if (!o) { out.push(row); continue; }
+        out.push(Object.assign({}, row, {
             x: typeof o.x === "number" ? o.x : row.x,
             y: typeof o.y === "number" ? o.y : row.y,
             scale: typeof o.scale === "number" ? o.scale : row.scale,
+        }));
+    }
+    for (const [key, o] of Object.entries(over)) {
+        if (!key.startsWith("add:") || !o || !o.add) { continue; }
+        const parts = key.split(":"); // add:<kind>:<control>:<ts>
+        const control = o.control || parts[2];
+        out.push({
+            kind: o.add,
+            id: control,
+            x: typeof o.x === "number" ? o.x : 0,
+            y: typeof o.y === "number" ? o.y : 0,
+            alignX: "center", alignY: "center",
+            scale: typeof o.scale === "number" ? o.scale : 1,
+            shape: o.add === "joystick" ? undefined : "round",
+            keyboardButton: o.add === "joystick" ? undefined : control,
         });
-    });
+    }
+    return out;
 }
 
 export function setElementOverride(layoutId, elementId, patch) {

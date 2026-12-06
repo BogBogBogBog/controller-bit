@@ -65,8 +65,11 @@ if (statusFaceEl) {
 /* Onboarding + theme + helper card (W1/W7) */
 initShell({ document, face });
 
-/* Orientation flip (W6): re-apply the layout when the phone rotates. */
-gamepad.stage.onOrientationChange = () => gamepad.refreshLayout();
+/* Orientation flip (W6): re-apply the layout when the phone rotates,
+ * but never mid-edit (the editor would wipe in-progress drags). */
+gamepad.stage.onOrientationChange = () => {
+    if (!gamepad.editMode) { gamepad.refreshLayout(); }
+};
 
 /* Soft portrait hint for layout 9 only (E4). */
 const portraitHint = document.getElementById("portrait-hint");
@@ -538,8 +541,10 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
         if (!gamepad.editMode || !dragging) { return; }
         e.preventDefault();
         const p = toVirtual(e.clientX, e.clientY);
-        const nx = layouteditor.clampVirtual(dragging.origX + (p.fx * 100 - 0)); // virtual x offset from centre
-        const ny = layouteditor.clampVirtual(dragging.origY + (p.fy * 100 - 0));
+        /* delta from drag start, in virtual units (fx/fy are fractions of
+         * canvas height; virtual units are percent-of-height) */
+        const nx = layouteditor.clampVirtual(dragging.origX + (p.fx - dragging.startFx) * 100);
+        const ny = layouteditor.clampVirtual(dragging.origY + (p.fy - dragging.startFy) * 100);
         dragging.curX = nx; dragging.curY = ny;
     });
     const endDrag = () => {
