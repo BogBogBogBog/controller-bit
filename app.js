@@ -374,17 +374,41 @@ function applyCustom(layoutId, rows, custom) {
   if (!over) {
     return rows;
   }
-  return rows.map((row) => {
+  const out = [];
+  for (const row of rows) {
     const o = over[row.id];
-    if (!o) {
-      return row;
+    if (o && o.removed) {
+      continue;
     }
-    return Object.assign({}, row, {
+    if (!o) {
+      out.push(row);
+      continue;
+    }
+    out.push(Object.assign({}, row, {
       x: typeof o.x === "number" ? o.x : row.x,
       y: typeof o.y === "number" ? o.y : row.y,
       scale: typeof o.scale === "number" ? o.scale : row.scale
+    }));
+  }
+  for (const [key, o] of Object.entries(over)) {
+    if (!key.startsWith("add:") || !o || !o.add) {
+      continue;
+    }
+    const parts = key.split(":");
+    const control = o.control || parts[2];
+    out.push({
+      kind: o.add,
+      id: control,
+      x: typeof o.x === "number" ? o.x : 0,
+      y: typeof o.y === "number" ? o.y : 0,
+      alignX: "center",
+      alignY: "center",
+      scale: typeof o.scale === "number" ? o.scale : 1,
+      shape: o.add === "joystick" ? void 0 : "round",
+      keyboardButton: o.add === "joystick" ? void 0 : control
     });
-  });
+  }
+  return out;
 }
 function setElementOverride(layoutId, elementId, patch) {
   const custom = loadCustom();
@@ -1939,7 +1963,11 @@ if (statusFaceEl) {
   face.el.id = "status-face";
 }
 initShell({ document, face });
-gamepad.stage.onOrientationChange = () => gamepad.refreshLayout();
+gamepad.stage.onOrientationChange = () => {
+  if (!gamepad.editMode) {
+    gamepad.refreshLayout();
+  }
+};
 var portraitHint = document.getElementById("portrait-hint");
 document.querySelector(".settings-dialog #layout").addEventListener("change", (v) => {
   gamepad.setGamepadLayout(v.target.value);
@@ -2365,8 +2393,8 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
     }
     e.preventDefault();
     const p = toVirtual(e.clientX, e.clientY);
-    const nx = clampVirtual(dragging.origX + (p.fx * 100 - 0));
-    const ny = clampVirtual(dragging.origY + (p.fy * 100 - 0));
+    const nx = clampVirtual(dragging.origX + (p.fx - dragging.startFx) * 100);
+    const ny = clampVirtual(dragging.origY + (p.fy - dragging.startFy) * 100);
     dragging.curX = nx;
     dragging.curY = ny;
   });
