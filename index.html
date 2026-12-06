@@ -13,20 +13,39 @@
 
         <link rel="preconnect" href="https://fonts.googleapis.com">
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-        <link href="https://fonts.googleapis.com/css2?family=Kufam&display=swap" rel="stylesheet">
-        <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+        <link href="https://fonts.googleapis.com/css2?family=Kufam:wght@400;500;600&display=swap" rel="stylesheet">
     </head>
-    <body class="">
+    <body class="disconnected-help">
         <div class="app-info">
             <h1>CONTROLLER-BIT gamepad</h1>
-            <span class="version">1.0.3</span>
+            <span class="version">2.0.0</span>
         </div>
 
         <button title="Show settings dialog" class="settings-button" id="btn_show_settings">
             <i class="fas fa-cog" aria-hidden="true"></i>
         </button>
 
-        <div class="settings-dialog">
+        <!-- layout editor bar (W9) -->
+        <div class="layout-editor-bar frosted" id="layout-editor-bar">
+            <span>Edit layout</span>
+            <select id="editor-add-control">
+                <option value="">Add control…</option>
+                <option value="A">Button A</option>
+                <option value="B">Button B</option>
+                <option value="C">Button C</option>
+                <option value="D">Button D</option>
+                <option value="1">Button 1</option>
+                <option value="2">Button 2</option>
+                <option value="3">Button 3</option>
+                <option value="4">Button 4</option>
+                <option value="joystick">Joystick</option>
+            </select>
+            <button type="button" id="editor-remove">Remove selected</button>
+            <button type="button" id="editor-reset">Reset layout</button>
+            <button type="button" id="editor-done">Done</button>
+        </div>
+
+        <div class="settings-dialog frosted">
             <div class="header">
                 <h1>Settings</h1>
                 <button title="Close settings dialog" class="close-settings" id="btn_hide_settings">
@@ -35,34 +54,46 @@
             </div>
             <div class="content">
                 <form>
-                    <label class="form-control" for="layout">
-                        Gamepad layout
-                        <select name="layout" id="layout">
-                            <option value="1">DPad + Buttons</option>
-                            <option value="2">DPad + DPad</option>
-                            <option value="4">Joystick + Buttons (1/2/3/4)</option>
-                            <option value="9">Joystick + Joystick (Needs more advanced micro:bit code)</option>
-                        </select>
-                    </label>
-                    <label class="form-control form-cb" for="show-gamepad-alt-text">
-                        <input type="checkbox" name="show-gamepad-alt-text" id="show-gamepad-alt-text">
-                        Show gamepad keybindings
-                    </label>
-                    <label class="form-control form-cb" for="enable-haptic">
-                        <input type="checkbox" name="enable-haptic" id="enable-haptic">
-                        Enable haptic feedback
-                    </label>
-                    <label class="form-control form-cb" for="show-touches">
-                        <input type="checkbox" name="show-touches" id="show-touches">
-                        Show touches
-                    </label>
-                    <label class="form-control form-cb" for="enable-debug">
-                        <input type="checkbox" name="enable-debug" id="enable-debug">
-                        Show debug data
-                    </label>
+                    <!-- W8: Connection -->
+                    <div class="settings-section" id="section-connection">
+                        <h2 class="settings-section-title">Connection</h2>
+                        <p class="remap-hint">Pair your micro:bit, or see connection help.</p>
+                        <label class="form-control form-cb" for="enable-haptic">
+                            <input type="checkbox" name="enable-haptic" id="enable-haptic">
+                            Haptic feedback on touch
+                        </label>
+                        <label class="form-control form-cb" for="enable-debug">
+                            <input type="checkbox" name="enable-debug" id="enable-debug">
+                            Show debug data
+                        </label>
+                    </div>
 
-                    <h2 class="settings-section-title">External controller</h2>
-                    <div class="controller-section">
+                    <!-- W8: Layout -->
+                    <div class="settings-section" id="section-layout">
+                        <h2 class="settings-section-title">Layout</h2>
+                        <label class="form-control" for="layout">
+                            Gamepad layout
+                            <select name="layout" id="layout">
+                                <option value="1">DPad + Buttons</option>
+                                <option value="2">DPad + DPad</option>
+                                <option value="4">Joystick + Buttons (1/2/3/4)</option>
+                                <option value="9">Joystick + Joystick (advanced micro:bit code)</option>
+                            </select>
+                        </label>
+                        <label class="form-control form-cb" for="show-gamepad-alt-text">
+                            <input type="checkbox" name="show-gamepad-alt-text" id="show-gamepad-alt-text">
+                            Show gamepad keybindings
+                        </label>
+                        <label class="form-control form-cb" for="show-touches">
+                            <input type="checkbox" name="show-touches" id="show-touches">
+                            Show touches
+                        </label>
+                        <button type="button" id="btn_edit_layout" class="rebind-button">Edit this layout</button>
+                    </div>
+
+                    <!-- W8: Controller -->
+                    <div class="settings-section" id="section-controller">
+                        <h2 class="settings-section-title">Controller</h2>
                         <ul id="controller-list" class="controller-list">
                             <li>No controller detected. Press a button on your controller.</li>
                         </ul>
@@ -82,36 +113,64 @@
                             <input type="range" name="controller-deadzone" id="controller-deadzone" min="5" max="50" step="1" value="30">
                         </label>
 
-                        <h3 class="settings-section-title">Button mapping</h3>
                         <p class="remap-hint">Tap Rebind next to a micro:bit button, then press the controller button that should send it.</p>
                         <table class="remap-table" id="remap-table"></table>
-                        <button type="button" id="remap-reset" class="remap-reset">Reset to defaults</button>
+                        <button type="button" id="remap-reset" class="remap-reset">Reset mapping</button>
 
-                        <h3 class="settings-section-title">Stick directions</h3>
-                        <p class="remap-hint">Tap a letter to add or remove it from that stick direction. Diagonals can fire two buttons at once.</p>
+                        <p class="remap-hint" style="margin-top:14px;">Stick directions — tap a letter to add or remove it. Diagonals can fire two buttons.</p>
                         <table class="remap-table" id="direction-table"></table>
+                    </div>
+
+                    <!-- W8: Appearance -->
+                    <div class="settings-section" id="section-appearance">
+                        <h2 class="settings-section-title">Appearance</h2>
+                        <div class="theme-chips">
+                            <button type="button" class="theme-chip" data-mode="auto">Auto</button>
+                            <button type="button" class="theme-chip" data-mode="light">Light</button>
+                            <button type="button" class="theme-chip" data-mode="dark">Dark</button>
+                        </div>
                     </div>
                 </form>
             </div>
         </div>
 
-        <div class="landscape-warning">
-            <div class="landscape-warning-content">
-                <i class="fas fa-sync-alt"></i>
-                <h1>Please use landscape mode</h1>
-                <button id="btn_ignore_landscape_warning">Ignore</button>
+        <!-- W7: disconnected helper card -->
+        <div class="helper-card frosted" id="helper-card">
+            <h2>Connect your micro:bit</h2>
+            <p id="helper-text">Press CONNECT and pick your micro:bit from the list. On iPhone, open this page in the Bluefy browser.</p>
+            <button type="button" id="btn_connect_helper">CONNECT</button>
+            <button type="button" class="helper-dismiss" id="helper-dismiss">Dismiss</button>
+        </div>
+
+        <!-- W7: first-run onboarding overlay -->
+        <div class="onboarding" id="onboarding">
+            <div class="onboarding-card frosted">
+                <div class="face-slot" id="onboard-face"></div>
+                <h2></h2>
+                <p></p>
+                <div class="onboard-actions">
+                    <button type="button" id="onboard-next" class="primary">Next</button>
+                </div>
+                <button type="button" class="onboard-skip" id="onboard-skip">Skip</button>
+                <div class="onboard-dots"><span class="on"></span><span></span><span></span></div>
             </div>
+        </div>
+
+        <!-- W6: soft hint only for layout 9 in portrait -->
+        <div class="portrait-hint frosted" id="portrait-hint">
+            This layout is designed for landscape. Rotate for the best reach.
         </div>
 
         <button class="button-center button-center-top" title="Search for bluetooth device" id="btn_connect">CONNECT</button>
         <button class="button-center button-center-top" title="Disconnect from connected bluetooth device" id="btn_disconnect">DISCONNECT</button>
 
-        <pre class="gamepad-touches" style="margin-left:10px;margin-top:50px;font-size: 8px;"></pre>
+        <pre class="gamepad-touches" style="margin-left:10px;margin-top:50px;font-size: 10px;"></pre>
         <div class="gamepad-wrapper" style="position:absolute;top:0;left:0;"></div>
 
         <div class="button-states"><pre></pre></div>
 
         <div class="statusline">
+            <div class="ubit-face" id="status-face" aria-hidden="true"></div>
             <span class="statusline-item connection">
                 <i class="fab fa-bluetooth-b" aria-hidden="true"></i>
             </span>

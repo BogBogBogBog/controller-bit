@@ -318,6 +318,88 @@ var LAYOUTS = {
     { kind: "joystick", id: "right", x: 40, y: 0, alignX: "right", alignY: "center", lockY: true, bindLeft: "ArrowLeft", bindRight: "ArrowRight" }
   ]
 };
+var LAYOUTS_PORTRAIT = {
+  "1": [
+    { kind: "button", id: "3", x: 0, y: -42, alignX: "center", alignY: "center", shape: "round", keyboardButton: "3", altText: "3", altTextAlign: "bottom" },
+    { kind: "button", id: "1", x: -18, y: -32, alignX: "center", alignY: "center", shape: "round", keyboardButton: "1", altText: "1", altTextAlign: "bottom" },
+    { kind: "button", id: "4", x: 18, y: -32, alignX: "center", alignY: "center", shape: "round", keyboardButton: "4", altText: "4", altTextAlign: "bottom" },
+    { kind: "button", id: "2", x: 0, y: -22, alignX: "center", alignY: "center", shape: "round", keyboardButton: "2", altText: "2", altTextAlign: "bottom" },
+    { kind: "button", id: "A", x: 0, y: 8, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowUp", altText: "\u25B2", altTextAlign: "bottom" },
+    { kind: "button", id: "B", x: 0, y: 34, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowDown", altText: "\u25BC", altTextAlign: "top" },
+    { kind: "button", id: "C", x: -24, y: 21, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowLeft", altText: "\u25C0", altTextAlign: "right" },
+    { kind: "button", id: "D", x: 24, y: 21, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowRight", altText: "\u25B6", altTextAlign: "left" }
+  ],
+  "2": [
+    { kind: "button", id: "3", x: 0, y: -42, alignX: "center", alignY: "center", shape: "square", keyboardButton: "3" },
+    { kind: "button", id: "1", x: -18, y: -32, alignX: "center", alignY: "center", shape: "square", keyboardButton: "1" },
+    { kind: "button", id: "4", x: 18, y: -32, alignX: "center", alignY: "center", shape: "square", keyboardButton: "4" },
+    { kind: "button", id: "2", x: 0, y: -22, alignX: "center", alignY: "center", shape: "square", keyboardButton: "2" },
+    { kind: "button", id: "A", x: 0, y: 8, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowUp", altText: "\u25B2", altTextAlign: "bottom" },
+    { kind: "button", id: "B", x: 0, y: 34, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowDown", altText: "\u25BC", altTextAlign: "top" },
+    { kind: "button", id: "C", x: -24, y: 21, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowLeft", altText: "\u25C0", altTextAlign: "right" },
+    { kind: "button", id: "D", x: 24, y: 21, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowRight", altText: "\u25B6", altTextAlign: "left" }
+  ],
+  "4": [
+    { kind: "joystick", id: "stick", x: -28, y: 24, alignX: "center", alignY: "center" },
+    { kind: "button", id: "1", x: 20, y: -32, alignX: "center", alignY: "center", shape: "round", keyboardButton: "1", altText: "1", altTextAlign: "bottom" },
+    { kind: "button", id: "2", x: 20, y: 0, alignX: "center", alignY: "center", shape: "round", keyboardButton: "2", altText: "2", altTextAlign: "top" },
+    { kind: "button", id: "3", x: 2, y: -16, alignX: "center", alignY: "center", shape: "round", keyboardButton: "3", altText: "3", altTextAlign: "left" },
+    { kind: "button", id: "4", x: 20, y: -16, alignX: "center", alignY: "center", shape: "round", keyboardButton: "4", altText: "4", altTextAlign: "right" }
+  ]
+};
+
+// src/js/layouteditor.js
+var KEY = "layoutCustom";
+function loadCustom() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        return parsed;
+      }
+    }
+  } catch (e) {
+  }
+  return {};
+}
+function save(custom) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(custom));
+  } catch (e) {
+  }
+}
+function applyCustom(layoutId, rows, custom) {
+  const over = custom[layoutId];
+  if (!over) {
+    return rows;
+  }
+  return rows.map((row) => {
+    const o = over[row.id];
+    if (!o) {
+      return row;
+    }
+    return Object.assign({}, row, {
+      x: typeof o.x === "number" ? o.x : row.x,
+      y: typeof o.y === "number" ? o.y : row.y,
+      scale: typeof o.scale === "number" ? o.scale : row.scale
+    });
+  });
+}
+function setElementOverride(layoutId, elementId, patch) {
+  const custom = loadCustom();
+  custom[layoutId] = custom[layoutId] || {};
+  custom[layoutId][elementId] = Object.assign({}, custom[layoutId][elementId] || {}, patch);
+  save(custom);
+}
+function clearLayout(layoutId) {
+  const custom = loadCustom();
+  delete custom[layoutId];
+  save(custom);
+}
+function clampVirtual(v, min = -60, max = 60) {
+  return Math.max(min, Math.min(max, v));
+}
 
 // src/js/gamepad.js
 var CanvasStage = class {
@@ -333,20 +415,49 @@ var CanvasStage = class {
     this.canvas = document.createElement("canvas");
     this.canvas.setAttribute("id", id);
     node.appendChild(this.canvas);
-    addEventListener("resize", () => this.resize());
+    this.onOrientationChange = null;
+    this._lastPortrait = this.isPortrait();
+    addEventListener("resize", () => {
+      this.resize();
+      const p = this.isPortrait();
+      if (p !== this._lastPortrait) {
+        this._lastPortrait = p;
+        if (this.onOrientationChange) {
+          this.onOrientationChange(p);
+        }
+      }
+    });
     this.resize();
     console.debug("Created canvas", this.canvas);
     setInterval(() => {
       this.drawElements();
     }, 10);
   }
-  /* Resizes the canvas to be the correct size for the current screen */
+  /* Orientation probe (W6): shared by layout selection. */
+  isPortrait() {
+    try {
+      return matchMedia("(orientation: portrait)").matches;
+    } catch (e) {
+      return innerHeight > innerWidth;
+    }
+  }
+  /* Resizes the canvas to the correct size for the current screen */
   resize() {
     this.#ctx = this.canvas.getContext("2d");
     this.#height = +getComputedStyle(this.canvas).getPropertyValue("height").slice(0, -2);
     this.#width = +getComputedStyle(this.canvas).getPropertyValue("width").slice(0, -2);
     this.canvas.setAttribute("height", this.#height * this.#dpi);
     this.canvas.setAttribute("width", this.#width * this.#dpi);
+  }
+  /* Read a themed colour for canvas drawing (W1/W3): falls back sensibly
+   * when the token is missing. */
+  themeColor(name, fallback) {
+    try {
+      const v = getComputedStyle(this.canvas.parentElement || document.documentElement).getPropertyValue(name).trim();
+      return v || fallback;
+    } catch (e) {
+      return fallback;
+    }
   }
   /* Translate a screen x coordinate to a canvas x coordinate */
   screenToCanvasX(x) {
@@ -408,6 +519,18 @@ var CanvasStage = class {
     this.#elements.splice(0, this.#elements.length);
   }
 };
+function canvasPalette(ctx) {
+  const host = ctx.canvas.parentElement || document.documentElement;
+  const cs = getComputedStyle(host);
+  const v = (name, fb) => cs.getPropertyValue(name).trim() || fb;
+  return {
+    idle: v("--idle-fill", "rgba(255,255,255,0.07)"),
+    active: v("--press-fill", "rgba(255,255,255,0.14)"),
+    idleStroke: v("--hairline", "rgba(255,255,255,0.08)"),
+    label: v("--fg-z2", "#e6e9ee"),
+    alt: v("--fg-base", "#9aa1ad")
+  };
+}
 var Element = class {
   gamepad;
   id;
@@ -419,6 +542,8 @@ var Element = class {
   isInside;
   isActive;
   type = "Element";
+  /* Layout editor scale factor (W9): 1 = default size. */
+  scale = 1;
   constructor(opts, gamepad2) {
     let _opts = Object.assign({
       id: null,
@@ -433,6 +558,9 @@ var Element = class {
     this.alignX = _opts.alignX;
     this.alignY = _opts.alignY;
     this.gamepad = gamepad2;
+    if (typeof _opts.scale === "number") {
+      this.scale = _opts.scale;
+    }
   }
   /* Used for initializing the element onto the stage */
   init() {
@@ -479,9 +607,10 @@ var Element = class {
 var Square = class extends Element {
   draw(ctx) {
     this.path = new Path2D();
-    let w = this.getScaleY(ctx) * 20;
+    const p = canvasPalette(ctx);
+    let w = this.getScaleY(ctx) * 20 * this.scale;
     this.path.rect(this.getX(ctx) - w / 2, this.getY(ctx) - w / 2, w, w);
-    ctx.fillStyle = `rgba(100, 100, 100, 0.8)`;
+    ctx.fillStyle = p.idle;
     ctx.fill(this.path);
   }
 };
@@ -538,30 +667,34 @@ var GamepadButton = class extends TouchElement {
   }
   draw(ctx) {
     this.path = new Path2D();
+    const p = canvasPalette(ctx);
+    const r = this.getScaleY(ctx) * 10 * this.scale;
     if (this.shape === "round") {
-      this.path.arc(this.getX(ctx), this.getY(ctx), this.getScaleY(ctx) * 10, 0, 4 * Math.PI, true);
+      this.path.arc(this.getX(ctx), this.getY(ctx), r, 0, 4 * Math.PI, true);
     } else if (this.shape === "square") {
-      let w = this.getScaleY(ctx) * 20;
+      let w = r * 2;
       this.path.rect(this.getX(ctx) - w / 2, this.getY(ctx) - w / 2, w, w);
     }
     if (this.isActive) {
-      ctx.fillStyle = `rgba(80, 80, 80, 1)`;
+      ctx.fillStyle = p.active;
     } else {
-      ctx.fillStyle = `rgba(100, 100, 100, 0.8)`;
+      ctx.fillStyle = p.idle;
     }
     ctx.fill(this.path);
-    let s = `${Math.floor((this.getScaleY(ctx) * 8).toString())}px 'Press Start 2P'`;
-    ctx.font = s;
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = p.idleStroke;
+    ctx.stroke(this.path);
+    ctx.font = `500 ${Math.max(14, Math.floor(r * 0.9))}px 'Kufam', monospace`;
     ctx.textBaseline = "middle";
     ctx.textAlign = "center";
-    ctx.fillStyle = `rgba(255, 255, 255, 1)`;
+    ctx.fillStyle = p.label;
     ctx.fillText(this.id, this.getX(ctx), this.getY(ctx));
     if (this.altText !== null && this.gamepad.showAltText) {
       ctx.beginPath();
-      ctx.font = `${Math.floor((this.getScaleY(ctx) * 3).toString())}px 'Press Start 2P'`;
+      ctx.font = `400 ${Math.max(12, Math.floor(r * 0.45))}px 'Kufam', monospace`;
       ctx.textBaseline = "middle";
       ctx.textAlign = "center";
-      ctx.fillStyle = `rgba(150, 150, 150, 1)`;
+      ctx.fillStyle = p.alt;
       let ax = this.getX(ctx);
       let ay = this.getY(ctx);
       switch (this.altTextAlign) {
@@ -699,19 +832,25 @@ var GamepadJoystick = class extends TouchElement {
   draw(ctx) {
     this.cX = this.getX(ctx);
     this.cY = this.getY(ctx);
-    this.cR = this.getScaleY(ctx) * 25;
+    this.cR = this.getScaleY(ctx) * 25 * this.scale;
+    const p = canvasPalette(ctx);
     this.path = new Path2D();
     this.path.arc(this.cX, this.cY, this.cR, 0, 4 * Math.PI, true);
     if (this.isActive) {
-      ctx.fillStyle = `rgba(85, 85, 85, 0.8)`;
+      ctx.fillStyle = p.active;
     } else {
-      ctx.fillStyle = `rgba(100, 100, 100, 0.8)`;
+      ctx.fillStyle = p.idle;
     }
     ctx.fill(this.path);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = p.idleStroke;
+    ctx.stroke(this.path);
     ctx.beginPath();
-    ctx.arc(this.cX + this.mouseX, this.cY - this.mouseY, this.getScaleY(ctx) * 15, 0, 4 * Math.PI, true);
-    ctx.fillStyle = `rgba(130, 130, 130, 1)`;
+    ctx.arc(this.cX + this.mouseX, this.cY - this.mouseY, this.getScaleY(ctx) * 15 * this.scale, 0, 4 * Math.PI, true);
+    ctx.fillStyle = p.label;
+    ctx.globalAlpha = 0.25;
     ctx.fill();
+    ctx.globalAlpha = 1;
   }
 };
 function joystickKnobOffset(nx, ny, radius) {
@@ -721,6 +860,9 @@ var Gamepad = class {
   stage;
   #width;
   #height;
+  /* Layout editor flag (W9): while true, touch handlers stop driving
+   * controls and the editor's own pointer handlers take over (edge E2). */
+  editMode = false;
   #touches = {};
   #keybindings = {};
   #keystates = {};
@@ -798,6 +940,9 @@ var Gamepad = class {
   /* Event handler for mouse events, will just translate the event to a more common form
    * before further processing. */
   handleMouseEvent(e) {
+    if (this.editMode) {
+      return;
+    }
     const typedict = { "mousedown": "start", "mouseup": "end", "mousemove": "move" };
     this.processGamepadTouchEvent({
       x: e.clientX,
@@ -809,6 +954,9 @@ var Gamepad = class {
   /* Event handler for touch events, will just translate the event to a more common form
    * before further processing. */
   handleTouchEvent(e) {
+    if (this.editMode) {
+      return;
+    }
     e.preventDefault();
     const typedict = { "touchstart": "start", "touchend": "end", "touchcancel": "end", "touchmove": "move" };
     for (let i2 = 0; i2 < e.changedTouches.length; i2++) {
@@ -906,12 +1054,16 @@ var Gamepad = class {
     this.registeredElements.splice(0, this.registeredElements.length);
   }
   /* Initialize gamepad with a predefined layout.
-   * Layouts are data (layouts.js); "4" is the controller-bit addition
-   * (left two-axis joystick + four 1/2/3/4 buttons, no UART - PLAN 2.21). */
+   * Orientation-aware (W6): portrait variants for layouts 1/2/4; layout 9
+   * keeps its landscape arrangement. User overrides from the layout editor
+   * (W9) are applied on top of either variant. */
   setGamepadLayout(variant) {
     console.debug(`Setting the gamepad layout to ${variant}, deleting all current elements.`);
+    this.currentLayoutId = variant;
     this.removeAllElements();
-    const rows = LAYOUTS[variant] || [];
+    const portrait = this.stage.isPortrait();
+    const source = portrait && LAYOUTS_PORTRAIT[variant] ? LAYOUTS_PORTRAIT[variant] : LAYOUTS[variant] || [];
+    const rows = applyCustom(variant, source, loadCustom());
     for (const row of rows) {
       let element;
       if (row.kind === "square") {
@@ -921,7 +1073,16 @@ var Gamepad = class {
       } else {
         element = new GamepadButton(row);
       }
+      if (typeof row.scale === "number") {
+        element.scale = row.scale;
+      }
       this.addElements([element]);
+    }
+  }
+  /* Re-apply the current layout (orientation flip, editor change). */
+  refreshLayout() {
+    if (this.currentLayoutId) {
+      this.setGamepadLayout(this.currentLayoutId);
     }
   }
   /* --------------------------------------------------------------------
@@ -1047,7 +1208,7 @@ function load() {
   };
   return state;
 }
-function save() {
+function save2() {
   try {
     if (typeof localStorage !== "undefined") {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -1083,7 +1244,7 @@ function setButtonBinding(controlId, physicalIdx) {
     }
   }
   buttons[String(physicalIdx)] = controlId;
-  save();
+  save2();
   changed();
 }
 function getDirectionControls(sector) {
@@ -1092,7 +1253,7 @@ function getDirectionControls(sector) {
 function setDirectionControls(sector, controlIds) {
   const valid = controlIds.filter((id) => CONTROL_CODES.hasOwnProperty(id));
   load().directions[sector] = valid;
-  save();
+  save2();
   changed();
 }
 function resetBindings() {
@@ -1100,7 +1261,7 @@ function resetBindings() {
     buttons: Object.assign({}, DEFAULT_BUTTON_MAP),
     directions: Object.assign({}, DEFAULT_DIRECTION_MAP)
   };
-  save();
+  save2();
   changed();
 }
 function onChange(cb) {
@@ -1530,6 +1691,203 @@ function createExternalInput({ emit, setVisual, setStick }) {
   };
 }
 
+// src/js/ubitface.js
+var FACE_SIZE = 5;
+var IDLE_PATTERN = [
+  [1, 0, 0, 0, 1],
+  [1, 0, 0, 0, 1],
+  [0, 0, 1, 0, 0],
+  [0, 1, 0, 1, 0],
+  [0, 0, 0, 0, 0]
+];
+var PULSE_PATTERN = [
+  [0, 0, 1, 0, 0],
+  [0, 0, 1, 0, 0],
+  [0, 0, 1, 0, 0],
+  [0, 0, 1, 0, 0],
+  [0, 0, 1, 0, 0]
+];
+var STATE_PATTERN = {
+  disconnected: [
+    [0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0],
+    [1, 0, 0, 0, 0]
+  ],
+  connected: [
+    [0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0],
+    [1, 1, 0, 0, 0],
+    [1, 1, 0, 0, 0]
+  ]
+};
+function createUbitFace(document2) {
+  const root = document2.createElement("div");
+  root.className = "ubit-face idle";
+  const dots = [];
+  for (let i2 = 0; i2 < FACE_SIZE * FACE_SIZE; i2++) {
+    const d = document2.createElement("span");
+    d.className = "ubit-dot";
+    root.appendChild(d);
+    dots.push(d);
+  }
+  let reducedMotion = false;
+  try {
+    reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  } catch (e) {
+  }
+  function applyPattern(pattern) {
+    for (let r = 0; r < FACE_SIZE; r++) {
+      for (let c = 0; c < FACE_SIZE; c++) {
+        const dot = dots[r * FACE_SIZE + c];
+        dot.classList.toggle("on", !!pattern[r][c]);
+      }
+    }
+  }
+  let pulseTimer = null;
+  const api = {
+    el: root,
+    /** Show the idle face (and breathing when motion allowed). */
+    idle() {
+      if (pulseTimer) {
+        clearInterval(pulseTimer);
+        pulseTimer = null;
+      }
+      applyPattern(IDLE_PATTERN);
+      root.classList.add("idle");
+      dots.forEach((d, i2) => d.classList.toggle("breathe", !reducedMotion && !!IDLE_PATTERN[Math.floor(i2 / FACE_SIZE)][i2 % FACE_SIZE]));
+    },
+    /** Flash a pulse pattern for ~180ms, then return to the base pattern. */
+    pulse() {
+      if (reducedMotion) {
+        return;
+      }
+      applyPattern(PULSE_PATTERN);
+      clearTimeout(pulseTimer);
+      pulseTimer = setTimeout(() => api.showState(api._state || "disconnected"), 180);
+    },
+    /** Set the connection-state pattern. */
+    showState(state3) {
+      api._state = state3;
+      root.classList.remove("idle");
+      applyPattern(STATE_PATTERN[state3] || STATE_PATTERN.disconnected);
+    }
+  };
+  api.idle();
+  return api;
+}
+
+// src/js/shell.js
+var ONBOARD_KEY = "onboardingDone";
+var THEME_KEY = "themeMode";
+var ONBOARD_STEPS = [
+  {
+    title: "Meet controller-bit",
+    body: "A wireless gamepad for your micro:bit. Touch the controls, or pair a real controller."
+  },
+  {
+    title: "Bluetooth, one permission",
+    body: "Connecting needs Web Bluetooth. Chrome and Edge have it; on iPhone use the free Bluefy browser."
+  },
+  {
+    title: "Connect and drive",
+    body: "Pick your micro:bit, then every button press is sent to it. You can remap everything in Settings."
+  }
+];
+function onboardingSeen() {
+  try {
+    return localStorage.getItem(ONBOARD_KEY) === "true";
+  } catch (e) {
+    return true;
+  }
+}
+function markOnboardingDone() {
+  try {
+    localStorage.setItem(ONBOARD_KEY, "true");
+  } catch (e) {
+  }
+}
+function effectiveTheme(mode, systemPrefersDark) {
+  const m = mode === "light" || mode === "dark" ? mode : "auto";
+  if (m === "auto") {
+    return systemPrefersDark ? "dark" : "light";
+  }
+  return m;
+}
+function getThemeMode() {
+  try {
+    const v = localStorage.getItem(THEME_KEY);
+    return v === "light" || v === "dark" ? v : "auto";
+  } catch (e) {
+    return "auto";
+  }
+}
+function setThemeMode(mode) {
+  try {
+    localStorage.setItem(THEME_KEY, mode);
+  } catch (e) {
+  }
+}
+function initShell(deps) {
+  const { document: document2, face: face2 } = deps;
+  const media = matchMedia("(prefers-color-scheme: dark)");
+  const applyTheme = () => {
+    document2.documentElement.setAttribute("data-theme", effectiveTheme(getThemeMode(), media.matches));
+  };
+  applyTheme();
+  try {
+    media.addEventListener("change", applyTheme);
+  } catch (e) {
+    try {
+      media.addListener(applyTheme);
+    } catch (e2) {
+    }
+  }
+  for (const chip of document2.querySelectorAll(".theme-chip")) {
+    chip.classList.toggle("on", chip.dataset.mode === getThemeMode());
+    chip.addEventListener("click", () => {
+      setThemeMode(chip.dataset.mode);
+      applyTheme();
+      for (const c of document2.querySelectorAll(".theme-chip")) {
+        c.classList.toggle("on", c.dataset.mode === chip.dataset.mode);
+      }
+    });
+  }
+  const overlay = document2.getElementById("onboarding");
+  if (!overlay) {
+    return;
+  }
+  let step = 0;
+  const render = () => {
+    const s = ONBOARD_STEPS[step];
+    overlay.querySelector("h2").textContent = s.title;
+    overlay.querySelector("p").textContent = s.body;
+    const dots = overlay.querySelectorAll(".onboard-dots span");
+    dots.forEach((d, i2) => d.classList.toggle("on", i2 <= step));
+    overlay.querySelector("#onboard-next").textContent = step === ONBOARD_STEPS.length - 1 ? "Get started" : "Next";
+    overlay.querySelector(".face-slot").style.display = step === 0 ? "flex" : "none";
+  };
+  if (!onboardingSeen()) {
+    overlay.classList.add("shown");
+    render();
+  }
+  overlay.querySelector("#onboard-next").addEventListener("click", () => {
+    if (step < ONBOARD_STEPS.length - 1) {
+      step++;
+      render();
+    } else {
+      overlay.classList.remove("shown");
+      markOnboardingDone();
+    }
+  });
+  overlay.querySelector("#onboard-skip").addEventListener("click", () => {
+    overlay.classList.remove("shown");
+    markOnboardingDone();
+  });
+}
+
 // src/js/main.js
 var DIRECTION_ROWS_SAFE = ["up", "down", "left", "right", "upleft", "upright", "downleft", "downright"];
 var sw = "service-worker.js";
@@ -1559,17 +1917,30 @@ if (navigator.serviceWorker) {
     console.error("Error during service worker registration:", error);
   });
 }
-document.getElementById("btn_ignore_landscape_warning").addEventListener("click", () => {
-  document.body.classList.add("ignore-landscape-warning");
-});
 if (!navigator.bluetooth) {
   console.error("You do not have a bluetooth enabled browser, you need to have a bluetooth enabled browser...");
-  notif_alert("Your browser does not seem to support bluetooth, try using Google Chrome or Microsoft Edge.");
+  notif_alert("Your browser does not seem to support bluetooth. On iPhone, open this page in the Bluefy browser. Otherwise try Chrome or Edge.");
+  const helperText = document.getElementById("helper-text");
+  if (helperText) {
+    helperText.textContent = "This browser has no Web Bluetooth. Open this page in Chrome or Edge \u2014 or in the free Bluefy browser on iPhone.";
+  }
 }
 var gamepad = new Gamepad();
 window.gamepad = gamepad;
 var ubit = new uBitBLE();
 window.ubit = ubit;
+var face = createUbitFace(document);
+var statusFaceEl = document.getElementById("status-face");
+if (statusFaceEl) {
+  while (statusFaceEl.firstChild) {
+    statusFaceEl.removeChild(statusFaceEl.firstChild);
+  }
+  statusFaceEl.replaceWith(face.el);
+  face.el.id = "status-face";
+}
+initShell({ document, face });
+gamepad.stage.onOrientationChange = () => gamepad.refreshLayout();
+var portraitHint = document.getElementById("portrait-hint");
 document.querySelector(".settings-dialog #layout").addEventListener("change", (v) => {
   gamepad.setGamepadLayout(v.target.value);
   localStorage.setItem("gamepadLayout", v.target.value);
@@ -1670,6 +2041,9 @@ function sendControlEvent(controlId, action) {
   if (!code) {
     return;
   }
+  if (action === "touchstart") {
+    face.pulse();
+  }
   if (ubit.isConnected()) {
     ubit.sendEvent(
       MESEvents.MES_DPAD_CONTROLLER_ID,
@@ -1740,9 +2114,11 @@ addEventListener("gamepaddisconnected", () => {
 });
 ubit.onConnect(() => {
   document.body.classList.add("connected");
+  face.showState("connected");
 });
 ubit.onDisconnect(() => {
   document.body.classList.remove("connected");
+  face.showState("disconnected");
 });
 var gamepadJoysickState = {};
 gamepad.onTouchEvent((e) => {
@@ -1907,5 +2283,130 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
     };
     render();
     onChange(render);
+  }
+}
+{
+  let setEditing = function(on) {
+    document.body.classList.toggle("editing", on);
+    gamepad.editMode = on;
+    gamepad.stage.canvas.style.touchAction = on ? "none" : "";
+    if (!on) {
+      selectedId = null;
+    }
+    bar.classList.toggle("shown", on);
+  };
+  const editBtn = document.getElementById("btn_edit_layout");
+  const bar = document.getElementById("layout-editor-bar");
+  const addSelect = document.getElementById("editor-add-control");
+  const removeBtn = document.getElementById("editor-remove");
+  const resetBtn = document.getElementById("editor-reset");
+  const doneBtn = document.getElementById("editor-done");
+  let selectedId = null;
+  editBtn.addEventListener("click", () => setEditing(true));
+  doneBtn.addEventListener("click", () => setEditing(false));
+  removeBtn.addEventListener("click", () => {
+    if (!selectedId) {
+      return;
+    }
+    const over = loadCustom()[gamepad.currentLayoutId] || {};
+    const count = Object.keys(over).length + gamepad.registeredElements.length;
+    if (count <= 1) {
+      return;
+    }
+    setElementOverride(gamepad.currentLayoutId, selectedId, { x: 0, y: 0, scale: 1e-4, removed: true });
+    gamepad.refreshLayout();
+    selectedId = null;
+  });
+  resetBtn.addEventListener("click", () => {
+    clearLayout(gamepad.currentLayoutId);
+    gamepad.refreshLayout();
+    selectedId = null;
+  });
+  addSelect.addEventListener("change", () => {
+    const kind = addSelect.value;
+    if (!kind) {
+      return;
+    }
+    const isStick = kind === "joystick";
+    const id = isStick ? "stick" : kind;
+    setElementOverride(gamepad.currentLayoutId, `add:${id}:${Date.now()}`, { x: 0, y: 0, scale: 1, add: isStick ? "joystick" : "button", control: id });
+    gamepad.refreshLayout();
+    addSelect.value = "";
+  });
+  const canvas = gamepad.stage.canvas;
+  let dragging = null;
+  const toVirtual = (clientX, clientY) => {
+    const rect = canvas.getBoundingClientRect();
+    const sy = canvas.height / rect.height;
+    const cx = (clientX - rect.left) * sy;
+    const cy = (clientY - rect.top) * sy;
+    return { fx: cx / canvas.height - 0.5, fy: cy / canvas.height - 0.5 };
+  };
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!gamepad.editMode) {
+      return;
+    }
+    e.preventDefault();
+    const target = gamepad.stage.getTarget(e.clientX, e.clientY);
+    selectedId = target ? target.id : null;
+    if (target) {
+      dragging = {
+        id: target.id,
+        startFx: toVirtual(e.clientX, e.clientY).fx,
+        startFy: toVirtual(e.clientX, e.clientY).fy,
+        origX: target.x,
+        origY: target.y
+      };
+    }
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!gamepad.editMode || !dragging) {
+      return;
+    }
+    e.preventDefault();
+    const p = toVirtual(e.clientX, e.clientY);
+    const nx = clampVirtual(dragging.origX + (p.fx * 100 - 0));
+    const ny = clampVirtual(dragging.origY + (p.fy * 100 - 0));
+    dragging.curX = nx;
+    dragging.curY = ny;
+  });
+  const endDrag = () => {
+    if (!dragging) {
+      return;
+    }
+    if (typeof dragging.curX === "number") {
+      setElementOverride(
+        gamepad.currentLayoutId,
+        dragging.id,
+        { x: dragging.curX, y: dragging.curY }
+      );
+      gamepad.refreshLayout();
+    }
+    dragging = null;
+  };
+  canvas.addEventListener("pointerup", endDrag);
+  canvas.addEventListener("pointercancel", endDrag);
+}
+{
+  const helperBtn = document.getElementById("btn_connect_helper");
+  const dismissBtn = document.getElementById("helper-dismiss");
+  const dismissKey = "helperDismissed";
+  if (dismissBtn) {
+    dismissBtn.addEventListener("click", () => {
+      document.body.classList.remove("disconnected-help");
+      try {
+        sessionStorage.setItem(dismissKey, "true");
+      } catch (e) {
+      }
+    });
+    try {
+      if (sessionStorage.getItem(dismissKey) === "true") {
+        document.body.classList.remove("disconnected-help");
+      }
+    } catch (e) {
+    }
+  }
+  if (helperBtn) {
+    helperBtn.addEventListener("click", () => document.getElementById("btn_connect").click());
   }
 }
