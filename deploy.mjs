@@ -20,7 +20,40 @@ const DRY_RUN = process.argv.includes("--dry-run");
 const NO_BUMP = process.argv.includes("--no-bump");
 
 function git(args, opts = {}) {
-    return execFileSync("git", args, { cwd: ROOT, encoding: "utf8", ...opts }).trim();
+    try {
+        return execFileSync("git", args, { cwd: ROOT, encoding: "utf8", ...opts }).trim();
+    } catch (e) {
+        if (e.code === "EPERM") {
+            // PLAN 4.1b: restricted environments block spawning from Node.
+            // Print the exact manual commands instead of half-executing.
+            console.error("DEPLOY ABORTED: this environment blocks process spawning (EPERM).");
+            console.error("Run the deploy steps manually from your shell:");
+            console.error("  1. node build.mjs");
+            console.error("  2. git worktree add .gh-pages-worktree gh-pages   (skip if branch missing)");
+            console.error("     # if the branch does not exist yet:");
+            console.error("     #   git commit-tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904  # note the hash");
+            console.error("     #   git branch gh-pages <hash-from-above>");
+            console.error("     #   git worktree add .gh-pages-worktree gh-pages");
+            console.error("  3. remove everything inside .gh-pages-worktree except .git,");
+            console.error(`     then copy dist/** into it (all files: ${distFilesSummary()})`);
+            console.error("  4. git -C .gh-pages-worktree add -A");
+            console.error(`  5. git -C .gh-pages-worktree commit -m \"Deploy v${currentVersion()}\"`);
+            console.error("  6. git -C .gh-pages-worktree push --force-with-lease origin gh-pages");
+            console.error("  7. git worktree remove --force .gh-pages-worktree");
+            console.error("Then enable Pages: Settings -> Pages -> Deploy from a branch -> gh-pages / root");
+            process.exit(2);
+        }
+        throw e;
+    }
+}
+
+function currentVersion() {
+    return JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
+}
+
+function distFilesSummary() {
+    try { return fs.readdirSync(path.join(ROOT, "dist")).join(", "); }
+    catch { return "(run node build.mjs first)"; }
 }
 
 function fail(msg) {
