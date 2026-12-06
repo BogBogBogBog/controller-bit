@@ -109,10 +109,16 @@ var BluetoothService = class _BluetoothService {
   static gattEventQueue = [];
   SERVICE_UUID = null;
   static doGattEvent() {
-    if (_BluetoothService.gattEventQueue <= 0) {
+    if (_BluetoothService.gattEventQueue.length === 0) {
       return;
     }
-    _BluetoothService.gattEventQueue.pop()();
+    const job = _BluetoothService.gattEventQueue.shift();
+    Promise.resolve().then(job).catch((e) => console.debug("GATT write dropped:", e && e.message));
+  }
+  /* Drop everything queued - called when the device disconnects, so a
+   * dead characteristic never replays stale button states on reconnect. */
+  static flushGattEventQueue() {
+    _BluetoothService.gattEventQueue.length = 0;
   }
 };
 var EventService = class _EventService extends BluetoothService {
@@ -198,6 +204,7 @@ var uBitBLE = class {
   }
   #onDisconnect(e) {
     console.debug("Device disconnected", e);
+    BluetoothService.flushGattEventQueue();
     for (let i2 = 0; i2 < this.onDisconnectCallback.length; i2++) {
       this.onDisconnectCallback[i2]();
     }
@@ -421,8 +428,15 @@ function clearLayout(layoutId) {
   delete custom[layoutId];
   save(custom);
 }
-function clampVirtual(v, min = -60, max = 60) {
-  return Math.max(min, Math.min(max, v));
+function virtualBounds(width, height, margin = 12) {
+  if (!width || !height || width <= 0 || height <= 0) {
+    return { min: -60, max: 60 };
+  }
+  const half = width / height * 50 + margin;
+  return { min: -half, max: half };
+}
+function clampVirtual(v, bounds = { min: -60, max: 60 }) {
+  return Math.max(bounds.min, Math.min(bounds.max, v));
 }
 
 // src/js/gamepad.js
@@ -453,9 +467,38 @@ var CanvasStage = class {
     });
     this.resize();
     console.debug("Created canvas", this.canvas);
-    setInterval(() => {
+    this._activeCount = 0;
+    const loop = () => {
+      if (document.hidden) {
+        return;
+      }
+      const busy = this._activeCount > 0 || this._knobsMoving();
       this.drawElements();
-    }, 10);
+      if (this._frameTimer) {
+        clearTimeout(this._frameTimer);
+      }
+      this._frameTimer = setTimeout(loop, busy ? 10 : 250);
+    };
+    this._frameTimer = setTimeout(loop, 10);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && !this._frameTimer) {
+        this._frameTimer = setTimeout(loop, 10);
+      }
+    });
+  }
+  /* Any joystick whose knob is not centred? (used to pick the fast tick) */
+  _knobsMoving() {
+    for (const el of this.registeredElements) {
+      if (el instanceof GamepadJoystick && (el.mouseX !== 0 || el.mouseY !== 0)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  /* Called by TouchElement/external-input state changes so the next frame
+   * runs at the fast cadence while something is animating. */
+  notifyActivity(delta) {
+    this._activeCount = Math.max(0, this._activeCount + delta);
   }
   /* Orientation probe (W6): shared by layout selection. */
   isPortrait() {
@@ -511,16 +554,21 @@ var CanvasStage = class {
       this.drawTouches();
     }
   }
-  /* Draws all touches on the screen, used to debug */
+  /* Draws all touches on the screen, used to debug.
+   * Colour index by position, not touch id (FIX.md #15): ids can be any
+   * number, colours[6] is undefined and paints black blobs. */
   drawTouches(e) {
     const colors = ["200, 0, 0", "0, 200, 0", "0, 0, 200", "200, 200, 0", "200, 200, 200"];
-    for (const [identifier, touch] of Object.entries(this.touches)) {
+    const ids = Object.keys(this.touches);
+    for (let i2 = 0; i2 < ids.length; i2++) {
+      const touch = this.touches[ids[i2]];
+      const color = colors[i2 % colors.length];
       this.#ctx.beginPath();
       this.#ctx.arc(touch.x * this.#dpi, touch.y * this.#dpi, 20 * this.#dpi, 0, 2 * Math.PI, true);
-      this.#ctx.fillStyle = `rgba(${colors[identifier]}, 0.2)`;
+      this.#ctx.fillStyle = `rgba(${color}, 0.2)`;
       this.#ctx.fill();
       this.#ctx.lineWidth = 2;
-      this.#ctx.strokeStyle = `rgba(${colors[identifier]}, 0.8)`;
+      this.#ctx.strokeStyle = `rgba(${color}, 0.8)`;
       this.#ctx.stroke();
     }
   }
@@ -648,6 +696,9 @@ var TouchElement = class extends Element {
     let eState = e.type == "start";
     if (eState !== this.isActive && this.touchCount == 0) {
       this.isActive = eState;
+      if (this.gamepad && this.gamepad.notifyActivity) {
+        this.gamepad.notifyActivity(eState ? 1 : -1);
+      }
       if (doCallbacks) {
         this.gamepad.handleTouchEventCallbacks(this.createTouchEventObject(
           this.isActive ? "touchstart" : "touchend"
@@ -1080,14 +1131,16 @@ var Gamepad = class {
   /* Initialize gamepad with a predefined layout.
    * Orientation-aware (W6): portrait variants for layouts 1/2/4; layout 9
    * keeps its landscape arrangement. User overrides from the layout editor
-   * (W9) are applied on top of either variant. */
+   * (W9) are stored per orientation (FIX.md #5) so dragged landscape
+   * positions never leak into portrait. */
   setGamepadLayout(variant) {
     console.debug(`Setting the gamepad layout to ${variant}, deleting all current elements.`);
     this.currentLayoutId = variant;
     this.removeAllElements();
     const portrait = this.stage.isPortrait();
+    this.currentOrientationKey = variant + (portrait ? ":p" : "");
     const source = portrait && LAYOUTS_PORTRAIT[variant] ? LAYOUTS_PORTRAIT[variant] : LAYOUTS[variant] || [];
-    const rows = applyCustom(variant, source, loadCustom());
+    const rows = applyCustom(this.currentOrientationKey, source, loadCustom());
     for (const row of rows) {
       let element;
       if (row.kind === "square") {
@@ -1125,7 +1178,7 @@ var Gamepad = class {
     return null;
   }
   /* Set the pressed/active visual state of an on-screen control by id.
-   * The next 10ms stage redraw reflects it (gamepad.js draw loop). */
+   * The redraw loop picks it up (fast cadence while active). */
   setElementActive(id, isActive) {
     const element = this.#findElement(id);
     if (!element) {
@@ -1133,6 +1186,7 @@ var Gamepad = class {
     }
     if (element.isActive !== isActive) {
       element.isActive = isActive;
+      this.notifyActivity(isActive ? 1 : -1);
     }
   }
   /* Move an on-screen joystick knob by normalized axes (-1..1).
@@ -1525,6 +1579,9 @@ function poll() {
   if (!state2.running) {
     return;
   }
+  if (state2.activeIndex === null) {
+    chooseActive();
+  }
   const pad = activeGamepad();
   if (pad) {
     const dz = getDeadzone();
@@ -1776,7 +1833,7 @@ function createUbitFace(document2) {
     /** Show the idle face (and breathing when motion allowed). */
     idle() {
       if (pulseTimer) {
-        clearInterval(pulseTimer);
+        clearTimeout(pulseTimer);
         pulseTimer = null;
       }
       applyPattern(IDLE_PATTERN);
@@ -1869,8 +1926,9 @@ function initShell(deps) {
     } catch (e2) {
     }
   }
+  const activeMode = getThemeMode();
   for (const chip of document2.querySelectorAll(".theme-chip")) {
-    chip.classList.toggle("on", chip.dataset.mode === getThemeMode());
+    chip.classList.toggle("on", chip.dataset.mode === activeMode);
     chip.addEventListener("click", () => {
       setThemeMode(chip.dataset.mode);
       applyTheme();
@@ -2150,6 +2208,9 @@ ubit.onDisconnect(() => {
 });
 var gamepadJoysickState = {};
 gamepad.onTouchEvent((e) => {
+  if (gamepad.currentLayoutId !== "9") {
+    return;
+  }
   if (e.id === "right") {
     gamepadJoysickState.x = e.x;
   }
@@ -2339,17 +2400,18 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
     if (!selectedId) {
       return;
     }
-    const over = loadCustom()[gamepad.currentLayoutId] || {};
+    const over = loadCustom()[gamepad.currentOrientationKey] || {};
     const count = Object.keys(over).length + gamepad.registeredElements.length;
     if (count <= 1) {
       return;
     }
-    setElementOverride(gamepad.currentLayoutId, selectedId, { x: 0, y: 0, scale: 1e-4, removed: true });
+    setElementOverride(gamepad.currentOrientationKey, selectedId, { removed: true });
     gamepad.refreshLayout();
     selectedId = null;
   });
   resetBtn.addEventListener("click", () => {
     clearLayout(gamepad.currentLayoutId);
+    clearLayout(gamepad.currentLayoutId + ":p");
     gamepad.refreshLayout();
     selectedId = null;
   });
@@ -2360,7 +2422,13 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
     }
     const isStick = kind === "joystick";
     const id = isStick ? "stick" : kind;
-    setElementOverride(gamepad.currentLayoutId, `add:${id}:${Date.now()}`, { x: 0, y: 0, scale: 1, add: isStick ? "joystick" : "button", control: id });
+    const exists = gamepad.registeredElements.some((el) => el.id === id);
+    if (exists) {
+      notif_warn(`A control "${id}" is already on this layout.`);
+      addSelect.value = "";
+      return;
+    }
+    setElementOverride(gamepad.currentOrientationKey, `add:${id}:${Date.now()}`, { x: 0, y: 0, scale: 1, add: isStick ? "joystick" : "button", control: id });
     gamepad.refreshLayout();
     addSelect.value = "";
   });
@@ -2378,6 +2446,10 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
       return;
     }
     e.preventDefault();
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch (err) {
+    }
     const target = gamepad.stage.getTarget(e.clientX, e.clientY);
     selectedId = target ? target.id : null;
     if (target) {
@@ -2396,8 +2468,9 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
     }
     e.preventDefault();
     const p = toVirtual(e.clientX, e.clientY);
-    const nx = clampVirtual(dragging.origX + (p.fx - dragging.startFx) * 100);
-    const ny = clampVirtual(dragging.origY + (p.fy - dragging.startFy) * 100);
+    const bounds = virtualBounds(canvas.width, canvas.height);
+    const nx = clampVirtual(dragging.origX + (p.fx - dragging.startFx) * 100, bounds);
+    const ny = clampVirtual(dragging.origY + (p.fy - dragging.startFy) * 100, bounds);
     dragging.curX = nx;
     dragging.curY = ny;
   });
@@ -2407,7 +2480,7 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
     }
     if (typeof dragging.curX === "number") {
       setElementOverride(
-        gamepad.currentLayoutId,
+        gamepad.currentOrientationKey,
         dragging.id,
         { x: dragging.curX, y: dragging.curY }
       );
