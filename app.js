@@ -468,13 +468,14 @@ var CanvasStage = class {
     this.resize();
     console.debug("Created canvas", this.canvas);
     this._activeCount = 0;
+    this.onKnobProbe = null;
     const loop = () => {
       try {
         if (document.hidden) {
           this._frameTimer = setTimeout(loop, 500);
           return;
         }
-        const busy = this._activeCount > 0 || this._knobsMoving();
+        const busy = this._activeCount > 0 || this.onKnobProbe && this.onKnobProbe();
         this.drawElements();
         this._frameTimer = setTimeout(loop, busy ? 10 : 250);
       } catch (e) {
@@ -483,15 +484,6 @@ var CanvasStage = class {
       }
     };
     this._frameTimer = setTimeout(loop, 10);
-  }
-  /* Any joystick whose knob is not centred? (used to pick the fast tick) */
-  _knobsMoving() {
-    for (const el of this.registeredElements) {
-      if (el instanceof GamepadJoystick && (el.mouseX !== 0 || el.mouseY !== 0)) {
-        return true;
-      }
-    }
-    return false;
   }
   /* Called by TouchElement/external-input state changes so the next frame
    * runs at the fast cadence while something is animating. */
@@ -952,14 +944,25 @@ var Gamepad = class {
   #touchEventCallbacks = [];
   /* Mirrors of stage elements for external-input visual feedback
    * (setElementActive/setJoystickAxes). CanvasStage's #elements is
-   * private, so we keep our own registration here. */
+   * private, so we keep our own registration here. Declared before the
+   * ctor body runs: CanvasStage's repaint loop can tick immediately. */
   registeredElements = [];
   showDebug = false;
   showAltText = true;
   enableVibration = true;
   constructor() {
     this.stage = new CanvasStage("GamePad", document.querySelector(".gamepad-wrapper"));
+    this.stage.onKnobProbe = () => this._knobsMoving();
     this.addEventListeners();
+  }
+  /* Any joystick whose knob is not centred? */
+  _knobsMoving() {
+    for (const el of this.registeredElements) {
+      if (el instanceof GamepadJoystick && (el.mouseX !== 0 || el.mouseY !== 0)) {
+        return true;
+      }
+    }
+    return false;
   }
   addEventListeners() {
     let ev = ["keydown", "keyup"];
