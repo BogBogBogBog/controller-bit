@@ -1,11 +1,9 @@
-/* Settings dialog (W8): grouped sections with sticky headers, frosted panel. */
+/* Settings dialog (W8): grouped sections with sticky headers, frosted panel.
+ * Shown/hidden via display (see .settings-dialog below - opacity hidden
+ * states still paint backdrop-filter on some mobile browsers). */
 @media (prefers-reduced-motion: no-preference) {
-    .settings-dialog {
-        transition: transform var(--t-slow) var(--ease), opacity var(--t-slow) var(--ease);
-
-        input[type="checkbox"]::before {
-            transition: 120ms var(--ease) transform;
-        }
+    .settings-dialog input[type="checkbox"]::before {
+        transition: 120ms var(--ease) transform;
     }
 }
 
@@ -19,12 +17,11 @@
     bottom: 44px;
     box-sizing: border-box;
     height: calc(100% - 44px);
-    display: flex;
+    /* hidden = display:none: some mobile browsers still PAINT the
+     * backdrop-filter blur at opacity 0 (the "ghost overlay"), so opacity
+     * alone is not a safe hidden state. */
+    display: none;
     flex-direction: column;
-    opacity: 0;
-    /* hidden state: parked below the viewport; transform-only (W10) */
-    transform: translateY(calc(100% + 44px));
-    pointer-events: none;
     border-radius: 20px 20px 0 0;
     border: 1px solid var(--hairline);
     @supports (backdrop-filter: blur(16px)) {
@@ -35,9 +32,7 @@
     .header, .content { padding: 12px 16px; }
 
     &.shown {
-        pointer-events: auto;
-        opacity: 1;
-        transform: translateY(0);
+        display: flex;
     }
 
     button {
