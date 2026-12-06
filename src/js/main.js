@@ -308,6 +308,15 @@ bindToggle("enable-controller-nintendo", "controllerNintendoSwap",
 }
 
 /* Remap UI (PLAN 2.12-2.15): press-to-bind, auto-save, reset button. */
+
+/* The settings <form> is a layout container only - nothing in it should ever
+ * submit. Block submission outright (Enter key in a control, or any button
+ * that slips through without type="button"): a submit reloads the page and
+ * closes the dialog. */
+document.querySelector(".settings-dialog form").addEventListener("submit", (e) => {
+    e.preventDefault();
+});
+
 {
     const table = document.querySelector(".settings-dialog #remap-table");
     if (table) {
@@ -327,6 +336,11 @@ bindToggle("enable-controller-nintendo", "controllerNintendoSwap",
 
                 const tdAction = document.createElement("td");
                 const btn = document.createElement("button");
+                /* MUST be type="button": this <button> lives inside the
+                 * settings <form>; the default type is "submit", so tapping
+                 * Rebind submitted the form = page reload = settings dialog
+                 * vanishes (user-reported bug). */
+                btn.type = "button";
                 btn.textContent = "Rebind";
                 btn.classList.add("rebind-button");
                 btn.addEventListener("click", () => {
