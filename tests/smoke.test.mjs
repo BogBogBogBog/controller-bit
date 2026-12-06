@@ -129,6 +129,8 @@ test("bindings: defaults, set/get roundtrip, corrupt storage recovery", () => {
 
 /* --------------------------------------------------- test 7: controller helpers */
 
+const { joystickKnobOffset } = await import("../src/js/gamepad.js");
+
 test("controller helpers: deadzone, direction, nintendo swap, labels", () => {
     assert.deepEqual(controller.applyDeadzone(0.2, 0.2, 0.3), { x: 0, y: 0 });
     assert.deepEqual(controller.applyDeadzone(0.5, 0, 0.3), { x: 0.5, y: 0 });
@@ -151,6 +153,19 @@ test("controller helpers: deadzone, direction, nintendo swap, labels", () => {
     // labels
     assert.match(controller.buttonLabel(0), /Button 0/);
     assert.match(controller.buttonLabel(12), /D-pad up/);
+});
+
+test("joystickKnobOffset: physical stick-up must move the on-screen knob UP (regression)", () => {
+    // Gamepad API: pushed UP => axes.y = -1. Screen knob: positive mouseY is UP
+    // (drawn at cY - mouseY). Reported bug: stick up rendered the knob below
+    // centre. These assertions pin the correct orientation.
+    const r = 100;
+    const off = (nx, ny) => joystickKnobOffset(nx, ny, r);
+    assert.equal(off(0, -1).x, 0);  assert.equal(off(0, -1).y, 100);  // stick UP   -> knob above centre
+    assert.equal(off(0, 1).x, 0);   assert.equal(off(0, 1).y, -100);  // stick DOWN -> knob below centre
+    assert.equal(off(-1, 0).x, -100); assert.equal(Object.is(off(-1, 0).y, 0) || off(-1, 0).y === 0, true); // LEFT
+    assert.equal(off(1, 0).x, 100);   assert.equal(off(1, 0).y, 0);   // stick RIGHT-> knob right
+    assert.equal(off(0, 0).x, 0);   assert.equal(off(0, 0).y, 0);
 });
 
 /* ------------------------------------------------- test 8: external-input */

@@ -422,6 +422,15 @@ export class GamepadJoystick extends TouchElement {
 
 }
 
+/* Gamepad axes use maths orientation (y = -1 is UP); the on-screen knob
+ * uses screen orientation (positive = UP, drawn at cY - mouseY). This pure
+ * mapping converts one to the other; unit-tested against the reported
+ * "stick up shows down" regression. The `|| 0` normalises -0 to 0 so
+ * strict-equality tests and downstream math stay clean. */
+export function joystickKnobOffset(nx, ny, radius) {
+    return { x: nx * radius || 0, y: -(ny * radius) || 0 };
+}
+
 import { LAYOUTS } from "./layouts.js";
 
 export class Gamepad {
@@ -678,13 +687,17 @@ export class Gamepad {
     }
 
     /* Move an on-screen joystick knob by normalized axes (-1..1).
-     * No-ops until the element has been drawn once (cR === 0, edge 6.20). */
+     * No-ops until the element has been drawn once (cR === 0, edge 6.20).
+     * Gamepad axes use maths orientation (y = -1 is UP); the on-screen knob
+     * uses screen orientation (positive = UP, drawn at cY - mouseY), hence
+     * the y inversion. See joystickKnobOffset() and its unit test. */
     setJoystickAxes(id, nx, ny) {
         const element = this.#findElement(id);
         if (!element || !(element instanceof GamepadJoystick)) { return; }
         if (!element.cR) { return; }
-        element.mouseX = Math.max(-element.cR, Math.min(element.cR, nx * element.cR));
-        element.mouseY = Math.max(-element.cR, Math.min(element.cR, ny * element.cR));
+        const offset = joystickKnobOffset(nx, ny, element.cR);
+        element.mouseX = Math.max(-element.cR, Math.min(element.cR, offset.x));
+        element.mouseY = Math.max(-element.cR, Math.min(element.cR, offset.y));
     }
 
     /* Reset any externally-forced visual state (layout switches, etc.). */
