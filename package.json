@@ -1,0 +1,23 @@
+{
+  "name": "controller-bit",
+  "version": "1.0.0",
+  "description": "Web app for sending MES_DPAD events to micro:bit devices over Bluetooth, with external game controller support.",
+  "license": "GPL-3.0-or-later",
+  "config": {
+    "publishUrl": "/controller-bit/"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "serve": "node serve.mjs",
+    "deploy": "node deploy.mjs",
+    "deploy:nobump": "node deploy.mjs --no-bump",
+    "test": "node tests/smoke.test.mjs"
+  },
+  "dependencies": {
+    "@fortawesome/fontawesome-free": "^5.15.2"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "sass": "^1.32.6"
+  }
+}

@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="viewport-fit=cover,width=device-width, initial-scale=1, shrink-to-fit=no,initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+        <meta name="HandheldFriendly" content="true" />
+
+        <title>CONTROLLER-BIT gamepad</title>
+        <link rel="canonical" href="https://bogbogbogbog.github.io/controller-bit/">
+
+        <link rel="stylesheet" type="text/css" href="./scss/styles.scss">
+        <link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
+
+        <link rel="preconnect" href="https://fonts.googleapis.com">
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link href="https://fonts.googleapis.com/css2?family=Kufam&display=swap" rel="stylesheet">
+        <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    </head>
+    <body class="">
+        <div class="app-info">
+            <h1>CONTROLLER-BIT gamepad</h1>
+            <span class="version">{{ VERSION }}</span>
+        </div>
+
+        <button title="Show settings dialog" class="settings-button" id="btn_show_settings">
+            <i class="fas fa-cog" aria-hidden="true"></i>
+        </button>
+
+        <div class="settings-dialog">
+            <div class="header">
+                <h1>Settings</h1>
+                <button title="Close settings dialog" class="close-settings" id="btn_hide_settings">
+                    <i class="fas fa-times" aria-hidden="true"></i>
+                </button>
+            </div>
+            <div class="content">
+                <form>
+                    <label class="form-control" for="layout">
+                        Gamepad layout
+                        <select name="layout" id="layout">
+                            <option value="1">DPad + Buttons</option>
+                            <option value="2">DPad + DPad</option>
+                            <option value="4">Joystick + Buttons (1/2/3/4)</option>
+                            <option value="9">Joystick + Joystick (Needs more advanced micro:bit code)</option>
+                        </select>
+                    </label>
+                    <label class="form-control form-cb" for="show-gamepad-alt-text">
+                        <input type="checkbox" name="show-gamepad-alt-text" id="show-gamepad-alt-text">
+                        Show gamepad keybindings
+                    </label>
+                    <label class="form-control form-cb" for="enable-haptic">
+                        <input type="checkbox" name="enable-haptic" id="enable-haptic">
+                        Enable haptic feedback
+                    </label>
+                    <label class="form-control form-cb" for="show-touches">
+                        <input type="checkbox" name="show-touches" id="show-touches">
+                        Show touches
+                    </label>
+                    <label class="form-control form-cb" for="enable-debug">
+                        <input type="checkbox" name="enable-debug" id="enable-debug">
+                        Show debug data
+                    </label>
+
+                    <h2 class="settings-section-title">External controller</h2>
+                    <div class="controller-section">
+                        <ul id="controller-list" class="controller-list">
+                            <li>No controller detected. Press a button on your controller.</li>
+                        </ul>
+                        <p class="controller-test">Last input: <span id="controller-test-input">—</span></p>
+
+                        <label class="form-control form-cb" for="enable-controller-rumble">
+                            <input type="checkbox" name="enable-controller-rumble" id="enable-controller-rumble">
+                            Controller rumble
+                        </label>
+                        <label class="form-control form-cb" for="enable-controller-nintendo">
+                            <input type="checkbox" name="enable-controller-nintendo" id="enable-controller-nintendo">
+                            Nintendo layout (swaps A/B and X/Y)
+                        </label>
+
+                        <label class="form-control" for="controller-deadzone">
+                            Stick deadzone: <span id="controller-deadzone-value">30%</span>
+                            <input type="range" name="controller-deadzone" id="controller-deadzone" min="5" max="50" step="1" value="30">
+                        </label>
+
+                        <h3 class="settings-section-title">Button remapping</h3>
+                        <table class="remap-table" id="remap-table"></table>
+                        <button type="button" id="remap-reset" class="remap-reset">Reset to defaults</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <div class="landscape-warning">
+            <div class="landscape-warning-content">
+                <i class="fas fa-sync-alt"></i>
+                <h1>Please use landscape mode</h1>
+                <button id="btn_ignore_landscape_warning">Ignore</button>
+            </div>
+        </div>
+
+        <button class="button-center button-center-top" title="Search for bluetooth device" id="btn_connect">CONNECT</button>
+        <button class="button-center button-center-top" title="Disconnect from connected bluetooth device" id="btn_disconnect">DISCONNECT</button>
+
+        <pre class="gamepad-touches" style="margin-left:10px;margin-top:50px;font-size: 8px;"></pre>
+        <div class="gamepad-wrapper" style="position:absolute;top:0;left:0;"></div>
+
+        <div class="button-states"><pre></pre></div>
+
+        <div class="statusline">
+            <span class="statusline-item connection">
+                <i class="fab fa-bluetooth-b" aria-hidden="true"></i>
+            </span>
+            <span class="notification-area"></span>
+        </div>
+
+        <script type="text/javascript" src="./js/main.js"></script>
+    </body>
+</html>

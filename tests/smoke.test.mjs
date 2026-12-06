@@ -1,0 +1,213 @@
+/*
+ * controller-bit smoke suite (PLAN.md section 7, decision 2.6).
+ * Run: node --test tests/
+ */
+import "./helpers/dom-stub.mjs";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const DIST = path.join(ROOT, "dist");
+
+/* ---------------------------------------------------------------- imports */
+
+const layouts = await import("../src/js/layouts.js");
+const bindings = await import("../src/js/bindings.js");
+const controller = await import("../src/js/controller.js");
+const { createExternalInput } = await import("../src/js/external-input.js");
+
+/* ------------------------------------------------------------ test 1-4: build */
+
+test("build produces all required artifacts", () => {
+    for (const f of ["index.html", "app.js", "styles.css", "service-worker.js", "manifest.webmanifest"]) {
+        assert.ok(fs.existsSync(path.join(DIST, f)), `missing dist/${f}`);
+    }
+    const assets = fs.readdirSync(path.join(DIST, "assets"));
+    assert.ok(assets.length >= 1, "no font assets in dist/assets");
+    const img = fs.readdirSync(path.join(DIST, "img"), { recursive: true });
+    assert.ok(img.length >= 1, "no img assets in dist/img");
+});
+
+test("dist/index.html is fully substituted and wired to bundle outputs", () => {
+    const html = fs.readFileSync(path.join(DIST, "index.html"), "utf8");
+    assert.ok(!html.includes("{{ "), "unresolved template marker");
+    assert.ok(!html.includes("parcel"), "parcel reference leaked");
+    assert.ok(html.includes('href="./styles.css"'), "styles.css ref missing");
+    assert.ok(html.includes('src="./app.js"'), "app.js ref missing");
+    assert.ok(html.includes("controller-bit"), "canonical/publish url missing");
+    // malformed upstream canonical (two rel attrs) must not survive
+    assert.ok(!/<link rel="canonical" rel=/.test(html), "malformed canonical survived");
+    // layout 4 must be selectable (PLAN 2.21)
+    assert.ok(html.includes('value="4"'), "layout 4 option missing");
+});
+
+test("dist/service-worker.js has a concrete cache list that exists on disk", () => {
+    const sw = fs.readFileSync(path.join(DIST, "service-worker.js"), "utf8");
+    assert.ok(!sw.includes("{{ CACHE_FILES }}"), "unresolved CACHE_FILES");
+    assert.ok(!sw.includes("{{ VERSION }}"), "unresolved VERSION");
+    const m = sw.match(/var URLS = \[([^\]]*)\]/);
+    assert.ok(m, "URLS array not found");
+    const urls = m[1].split(",").map(s => s.trim().replace(/^'|'$/g, "").replace(/^'|'$/g, ""));
+    assert.ok(urls.length > 5, "suspiciously short cache list");
+    for (const u of urls) {
+        assert.ok(u.startsWith("/controller-bit/"), `url not under publish scope: ${u}`);
+        const rel = u.replace("/controller-bit/", "");
+        if (rel === "") { continue; } // the scope root
+        assert.ok(fs.existsSync(path.join(DIST, rel)), `cached url missing on disk: ${u}`);
+    }
+});
+
+test("dist/app.js contains the MES protocol and no parcel imports", () => {
+    const app = fs.readFileSync(path.join(DIST, "app.js"), "utf8");
+    assert.ok(app.includes("1104"), "MES_DPAD_CONTROLLER_ID missing");
+    assert.ok(!app.includes("parcel-bundler"), "parcel import leaked");
+});
+
+/* ------------------------------------------------------- test 5: layouts */
+
+test("layouts: 4 variants, valid kinds, layout 4 shape, no UART id collisions", () => {
+    const L = layouts.LAYOUTS;
+    assert.deepEqual(Object.keys(L).sort(), ["1", "2", "4", "9"]);
+    for (const [variant, rows] of Object.entries(L)) {
+        assert.ok(rows.length > 0, `layout ${variant} empty`);
+        for (const row of rows) {
+            assert.ok(["square", "button", "joystick"].includes(row.kind), `bad kind ${row.kind}`);
+        }
+    }
+    // edge 6.19: only layout 9 may contain joystick ids left/right
+    for (const [variant, rows] of Object.entries(L)) {
+        if (variant === "9") { continue; }
+        for (const row of rows) {
+            assert.ok(!["left", "right"].includes(row.id),
+                `layout ${variant} uses UART-reserved joystick id ${row.id}`);
+        }
+    }
+    // PLAN 2.21: exactly one joystick + four buttons 1/2/3/4
+    const l4 = L["4"];
+    const sticks = l4.filter(r => r.kind === "joystick");
+    const buttons = l4.filter(r => r.kind === "button");
+    assert.equal(sticks.length, 1);
+    assert.equal(sticks[0].id, "stick");
+    assert.deepEqual(buttons.map(b => b.id).sort(), ["1", "2", "3", "4"]);
+});
+
+/* ------------------------------------------------------- test 6: bindings */
+
+test("CONTROL_CODES matches the MES_DPAD protocol constants", () => {
+    // cross-checked against upstream uBit.js:26-44 and microbit-dal MESEvents.h
+    assert.deepEqual(bindings.CONTROL_CODES, {
+        "A": { down: 1, up: 2 }, "B": { down: 3, up: 4 },
+        "C": { down: 5, up: 6 }, "D": { down: 7, up: 8 },
+        "1": { down: 9, up: 10 }, "2": { down: 11, up: 12 },
+        "3": { down: 13, up: 14 }, "4": { down: 15, up: 16 },
+    });
+});
+
+test("bindings: defaults, set/get roundtrip, corrupt storage recovery", () => {
+    // fresh storage
+    globalThis.localStorage.clear();
+    const b1 = bindings.getBindings();
+    assert.equal(b1["btn:0"][0], "A");
+    assert.deepEqual(b1["dir:upleft"], ["A", "C"]);
+    // roundtrip
+    bindings.setBinding("btn:0", ["D"]);
+    assert.deepEqual(bindings.getBinding("btn:0"), ["D"]);
+    // invalid control ids are filtered
+    bindings.setBinding("btn:1", ["A", "NOPE", "4"]);
+    assert.deepEqual(bindings.getBinding("btn:1"), ["A", "4"]);
+    // corrupt JSON -> defaults restored (edge 6.10)
+    globalThis.localStorage.setItem("controllerBindings", "{not json");
+    bindings.resetBindings(); // resets module cache too
+    const b2 = bindings.getBindings();
+    assert.deepEqual(b2["btn:0"], ["A"]);
+    globalThis.localStorage.clear();
+});
+
+/* --------------------------------------------------- test 7: controller helpers */
+
+test("controller helpers: deadzone, direction, nintendo swap, labels", () => {
+    assert.deepEqual(controller.applyDeadzone(0.2, 0.2, 0.3), { x: 0, y: 0 });
+    assert.deepEqual(controller.applyDeadzone(0.5, 0, 0.3), { x: 0.5, y: 0 });
+    // y inverted: (-y) up. up-right = x>0, y<0
+    assert.equal(controller.directionOf(1, -1, 0.1), "upright");
+    assert.equal(controller.directionOf(0, -1, 0.1), "up");
+    assert.equal(controller.directionOf(-1, 0, 0.1), "left");
+    assert.equal(controller.directionOf(0, 0, 0.3), null);
+    // exactly AT the deadzone boundary is alive; strictly inside is dead
+    // (PLAN edge 6.21: applyDeadzone uses `mag < deadzone`)
+    assert.equal(controller.applyDeadzone(0.2999, 0, 0.3).x, 0);
+    assert.equal(controller.applyDeadzone(0.3, 0, 0.3).x, 0.3);
+    // nintendo swap (PLAN 2.16)
+    assert.equal(controller.swappedIndex(0, true), 1);
+    assert.equal(controller.swappedIndex(1, true), 0);
+    assert.equal(controller.swappedIndex(2, true), 3);
+    assert.equal(controller.swappedIndex(3, true), 2);
+    assert.equal(controller.swappedIndex(4, true), 4);
+    assert.equal(controller.swappedIndex(0, false), 0);
+    // labels
+    assert.match(controller.buttonLabel(0), /Button 0/);
+    assert.match(controller.buttonLabel(12), /D-pad up/);
+});
+
+/* ------------------------------------------------- test 8: external-input */
+
+function makeHarness() {
+    const events = [];
+    const visuals = [];
+    const input = createExternalInput({
+        emit: (id, action) => events.push({ id, action }),
+        setVisual: (id, down) => visuals.push({ id, down }),
+        setStick: null,
+    });
+    return { events, visuals, input };
+}
+
+test("external-input: press/hold/release, stick sectors, diagonals, capture", () => {
+    const { events, input } = makeHarness();
+
+    // press btn:0 (bound to A), hold, release -> exactly one DOWN and one UP
+    input.sample({ physicalDown: { 0: true }, direction: null, axes: { x: 0, y: 0 } });
+    input.sample({ physicalDown: { 0: true }, direction: null, axes: { x: 0, y: 0 } });
+    input.sample({ physicalDown: { 0: false }, direction: null, axes: { x: 0, y: 0 } });
+    assert.deepEqual(events, [
+        { id: "A", action: "touchstart" },
+        { id: "A", action: "touchend" },
+    ]);
+
+    // stick sector: up -> A DOWN; move to upleft -> A stays, C added; centre -> both UP
+    events.length = 0;
+    input.sample({ physicalDown: {}, direction: null, axes: { x: 0, y: 0 } }); // settle
+    events.length = 0;
+    input.sample({ physicalDown: {}, direction: "up", axes: { x: 0, y: -1 } });
+    assert.ok(events.some(e => e.id === "A" && e.action === "touchstart"));
+    events.length = 0;
+    input.sample({ physicalDown: {}, direction: "upleft", axes: { x: -1, y: -1 } });
+    // A already held: only C fires (PLAN 4.6 two-codes-at-once)
+    assert.deepEqual(events, [{ id: "C", action: "touchstart" }]);
+    events.length = 0;
+    input.sample({ physicalDown: {}, direction: null, axes: { x: 0, y: 0 } });
+    assert.deepEqual(events, [
+        { id: "A", action: "touchend" },
+        { id: "C", action: "touchend" },
+    ]);
+
+    // releaseAll clears held state (edge 6.3)
+    events.length = 0;
+    input.sample({ physicalDown: { 3: true }, direction: null, axes: { x: 0, y: 0 } });
+    assert.ok(input.heldControls().includes("D"));
+    input.releaseAll();
+    assert.deepEqual(input.heldControls(), []);
+
+    // capture mode swallows the press and calls back instead (edge 6.5)
+    events.length = 0;
+    let captured = null;
+    input.beginCapture(idx => { captured = idx; });
+    input.sample({ physicalDown: { 5: true }, direction: null, axes: { x: 0, y: 0 } });
+    assert.equal(captured, 5);
+    assert.deepEqual(events, [], "capture leaked an event");
+    assert.equal(input.isCapturing(), false);
+});
