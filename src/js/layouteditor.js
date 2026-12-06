@@ -41,12 +41,15 @@ export function applyCustom(layoutId, rows, custom) {
     const out = [];
     for (const row of rows) {
         const o = over[row.id];
-        if (o && o.removed) { continue; }
+        /* legacy sanitisation (pre-2.0.5 Remove wrote scale:0.0001 with no
+         * removed flag): treat near-zero scale as removed, and never let a
+         * corrupt override blank a control entirely */
+        if (o && (o.removed || (typeof o.scale === "number" && o.scale < 0.05))) { continue; }
         if (!o) { out.push(row); continue; }
         out.push(Object.assign({}, row, {
             x: typeof o.x === "number" ? o.x : row.x,
             y: typeof o.y === "number" ? o.y : row.y,
-            scale: typeof o.scale === "number" ? o.scale : row.scale,
+            scale: typeof o.scale === "number" && o.scale >= 0.05 ? o.scale : row.scale,
         }));
     }
     for (const [key, o] of Object.entries(over)) {
@@ -59,7 +62,7 @@ export function applyCustom(layoutId, rows, custom) {
             x: typeof o.x === "number" ? o.x : 0,
             y: typeof o.y === "number" ? o.y : 0,
             alignX: "center", alignY: "center",
-            scale: typeof o.scale === "number" ? o.scale : 1,
+            scale: typeof o.scale === "number" && o.scale >= 0.05 ? o.scale : 1,
             shape: o.add === "joystick" ? undefined : "round",
             keyboardButton: o.add === "joystick" ? undefined : control,
         });

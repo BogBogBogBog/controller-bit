@@ -34,13 +34,19 @@ class CanvasStage {
          * a control/knob is animating, otherwise 250 ms. */
         this._activeCount = 0;
         const loop = () => {
-            if (document.hidden) {
-                this._frameTimer = setTimeout(loop, 500);
-                return;
+            try {
+                if (document.hidden) {
+                    this._frameTimer = setTimeout(loop, 500);
+                    return;
+                }
+                const busy = this._activeCount > 0 || this._knobsMoving();
+                this.drawElements();
+                this._frameTimer = setTimeout(loop, busy ? 10 : 250);
+            } catch (e) {
+                /* even an unexpected error must not stop the chain */
+                console.error("repaint loop error:", e);
+                this._frameTimer = setTimeout(loop, 250);
             }
-            const busy = this._activeCount > 0 || this._knobsMoving();
-            this.drawElements();
-            this._frameTimer = setTimeout(loop, busy ? 10 : 250);
         };
         this._frameTimer = setTimeout(loop, 10);
     }
@@ -102,14 +108,20 @@ class CanvasStage {
         }
     }
 
-    /* Redraws all elements of the stage on the screen. */
+    /* Redraws all elements of the stage on the screen.
+     * Per-element try/catch: one broken element must never blank the whole
+     * gamepad or kill the repaint chain (the v2.0.5 lesson). */
     drawElements() {
         this.#ctx.clearRect(0, 0, this.#width * this.#dpi, this.#height * this.#dpi);
         for (let i = 0; i < this.#elements.length; i++) {
-            this.#elements[i].draw(this.#ctx);
+            try {
+                this.#elements[i].draw(this.#ctx);
+            } catch (e) {
+                console.error("control draw failed:", this.#elements[i].id, e);
+            }
         }
         if (this.showTouches) {
-            this.drawTouches();
+            try { this.drawTouches(); } catch (e) { console.error("touch debug draw failed:", e); }
         }
     }
 
