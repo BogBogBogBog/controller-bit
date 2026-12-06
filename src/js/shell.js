@@ -1,0 +1,106 @@
+/*
+ * Onboarding (W7) + theme (W1) + portrait hint plumbing.
+ * Pure state helpers exported for tests; DOM wiring in init().
+ */
+
+const ONBOARD_KEY = "onboardingDone";
+const THEME_KEY = "themeMode";
+
+export const ONBOARD_STEPS = [
+    {
+        title: "Meet controller-bit",
+        body: "A wireless gamepad for your micro:bit. Touch the controls, or pair a real controller.",
+    },
+    {
+        title: "Bluetooth, one permission",
+        body: "Connecting needs Web Bluetooth. Chrome and Edge have it; on iPhone use the free Bluefy browser.",
+    },
+    {
+        title: "Connect and drive",
+        body: "Pick your micro:bit, then every button press is sent to it. You can remap everything in Settings.",
+    },
+];
+
+export function onboardingSeen() {
+    try { return localStorage.getItem(ONBOARD_KEY) === "true"; }
+    catch (e) { return true; } // no storage: never nag
+}
+
+export function markOnboardingDone() {
+    try { localStorage.setItem(ONBOARD_KEY, "true"); } catch (e) { /* ignore */ }
+}
+
+/** Resolve the effective theme from the stored mode (auto|light|dark). */
+export function effectiveTheme(mode, systemPrefersDark) {
+    const m = (mode === "light" || mode === "dark") ? mode : "auto";
+    if (m === "auto") { return systemPrefersDark ? "dark" : "light"; }
+    return m;
+}
+
+export function getThemeMode() {
+    try {
+        const v = localStorage.getItem(THEME_KEY);
+        return (v === "light" || v === "dark") ? v : "auto";
+    } catch (e) { return "auto"; }
+}
+
+export function setThemeMode(mode) {
+    try { localStorage.setItem(THEME_KEY, mode); } catch (e) { /* ignore */ }
+}
+
+/**
+ * Wire onboarding + theme + helper card to the DOM. Idempotent.
+ * deps: {document, showConnect(), face} — face is the ubit-face instance.
+ */
+export function initShell(deps) {
+    const { document, face } = deps;
+
+    /* ---- theme ---- */
+    const media = matchMedia("(prefers-color-scheme: dark)");
+    const applyTheme = () => {
+        document.documentElement.setAttribute("data-theme", effectiveTheme(getThemeMode(), media.matches));
+    };
+    applyTheme();
+    try {
+        media.addEventListener("change", applyTheme);
+    } catch (e) {
+        try { media.addListener(applyTheme); } catch (e2) { /* very old */ }
+    }
+    for (const chip of document.querySelectorAll(".theme-chip")) {
+        chip.classList.toggle("on", chip.dataset.mode === getThemeMode());
+        chip.addEventListener("click", () => {
+            setThemeMode(chip.dataset.mode);
+            applyTheme();
+            for (const c of document.querySelectorAll(".theme-chip")) {
+                c.classList.toggle("on", c.dataset.mode === chip.dataset.mode);
+            }
+        });
+    }
+
+    /* ---- onboarding ---- */
+    const overlay = document.getElementById("onboarding");
+    if (!overlay) { return; }
+    let step = 0;
+    const render = () => {
+        const s = ONBOARD_STEPS[step];
+        overlay.querySelector("h2").textContent = s.title;
+        overlay.querySelector("p").textContent = s.body;
+        const dots = overlay.querySelectorAll(".onboard-dots span");
+        dots.forEach((d, i) => d.classList.toggle("on", i <= step));
+        overlay.querySelector("#onboard-next").textContent = step === ONBOARD_STEPS.length - 1 ? "Get started" : "Next";
+        // the face lives in step 1 only
+        overlay.querySelector(".face-slot").style.display = step === 0 ? "flex" : "none";
+    };
+    if (!onboardingSeen()) {
+        overlay.classList.add("shown");
+        render();
+    }
+    overlay.querySelector("#onboard-next").addEventListener("click", () => {
+        if (step < ONBOARD_STEPS.length - 1) { step++; render(); }
+        else { overlay.classList.remove("shown"); markOnboardingDone(); }
+    });
+    overlay.querySelector("#onboard-skip").addEventListener("click", () => {
+        overlay.classList.remove("shown");
+        markOnboardingDone();
+    });
+}

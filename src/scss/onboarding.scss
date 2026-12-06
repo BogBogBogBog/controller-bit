@@ -1,0 +1,72 @@
+/* onboarding overlay (W7): 3 steps, skippable, frosted */
+.onboarding {
+    position: absolute;
+    inset: 0;
+    z-index: 1000;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(10, 12, 16, 0.6);
+    @supports (backdrop-filter: blur(8px)) {
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+    }
+
+    &.shown { display: flex; }
+
+    .onboarding-card {
+        width: min(360px, calc(100% - 40px));
+        border-radius: 20px;
+        padding: 24px;
+        text-align: center;
+        color: var(--fg-z2);
+
+        .face-slot { display: flex; justify-content: center; margin-bottom: 16px; }
+
+        h2 { font-size: 18px; font-weight: 500; margin: 0 0 8px 0; }
+        p  { font-size: 14px; color: var(--fg-base); margin: 0 0 20px 0; line-height: 1.5; }
+
+        .onboard-actions {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+        }
+        button {
+            border-radius: 10px;
+            padding: 10px 18px;
+            font-size: 14px;
+            font-family: inherit;
+            font-weight: 500;
+            border: 1px solid var(--hairline);
+            background-color: var(--bg-z2);
+            color: var(--fg-z1);
+        }
+        button.primary {
+            background-color: var(--accent);
+            color: var(--accent-ink);
+            border-color: transparent;
+        }
+        .onboard-skip {
+            display: block;
+            margin: 14px auto 0 auto;
+            background: none;
+            border: none;
+            color: var(--fg-base);
+            font-size: 12px;
+            padding: 4px 8px;
+        }
+        .onboard-dots {
+            display: flex;
+            gap: 6px;
+            justify-content: center;
+            margin-top: 16px;
+
+            span {
+                width: 6px; height: 6px; border-radius: 3px;
+                background-color: var(--idle-fill);
+                transition: background-color var(--t-fast) var(--ease);
+            }
+            span.on { background-color: var(--accent); }
+        }
+    }
+}

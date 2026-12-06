@@ -1,97 +1,202 @@
 html, body {
     margin: 0;
     padding: 0;
-    /* width: 100%;
-    height: 100%; */
-    font-family: monospace;
     overflow: hidden;
     font-family: 'Kufam', 'Courier new', 'monospace';
+    background-color: var(--bg-base);
+    color: var(--fg-base);
 }
 
 body {
-    // margin: 10px;
-    background-color: $background-base;
-    color: $foreground-base;
+    /* named transitions only (W10) */
+    transition: background-color var(--t-slow) var(--ease), color var(--t-slow) var(--ease);
 }
 
 .app-info {
     position: absolute;
-    top: 15px;
-    left: 10px;
-    left: max(env(safe-area-inset-left, 10px), 10px);
+    top: 12px;
+    left: 12px;
+    left: max(env(safe-area-inset-left, 12px), 12px);
+    z-index: 10;
 
     h1 {
         font-size: 14px;
         margin: 0;
-        color: $foreground-base;
+        color: var(--fg-z1);
+        font-weight: 500;
     }
 
     .version {
         display: block;
-        font-size: 9px;
+        font-size: 10px;
+        color: var(--fg-base);
     }
 }
 
-button:hover {
-    filter: brightness(80%);
-}
-button:active {
-    filter: brightness(70%);
+/* Frosted surfaces (W2): blur when supported, solid fallback otherwise. */
+.frosted {
+    background-color: var(--bg-glass);
+    border: 1px solid var(--hairline);
+    @supports (backdrop-filter: blur(12px)) {
+        background-color: var(--bg-glass);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+    }
 }
 
+button {
+    font-family: inherit;
+}
+button:hover {
+    filter: brightness(1.1);
+}
+button:active {
+    filter: brightness(0.92);
+}
+
+/* Primary connection action (W5): prominent accent pill when disconnected. */
 .button-center {
     position: absolute;
     display: none;
-    margin-top: 5px;
-    border: none;
-    background-color: $background-z1;
-    color: $foreground-z1;
-    padding: 10px;
-    width: 140px;
-    height: 40px;
-    left: calc(50% - 70px);
-    font-weight: 400;
+    margin-top: 4px;
+    border: 1px solid var(--hairline);
+    border-radius: 10px;
+    background-color: var(--bg-z1);
+    color: var(--fg-z1);
+    padding: 10px 16px;
+    min-width: 148px;
+    height: 44px;
+    left: calc(50% - 74px);
+    font-weight: 500;
     font-size: 15px;
+    z-index: 10;
+    transition: background-color var(--t-fast) var(--ease),
+                color var(--t-fast) var(--ease),
+                transform var(--t-fast) var(--ease);
 
     .armed & { display: block; }
-    &-top    { top: 10px; }
-    &-bottom { bottom: 50px; }
+    &-top    { top: 48px; }
+    &-bottom { bottom: 56px; }
+
+    &:active { transform: scale(0.97); }
 }
 
-#btn_connect { display: block; }
+#btn_connect {
+    display: block;
+    background-color: var(--accent);
+    color: var(--accent-ink);
+    border-color: transparent;
+}
 .connected #btn_connect { display: none; }
 .connected #btn_disconnect { display: block; }
 .connected #btn_arm { display: block; }
-#btn_connect, #btn_disconnect {
-    text-shadow: 0 0 5px #c3c3c3, 0 0 10px #636363;
+#btn_disconnect {
+    background-color: var(--bg-z1);
 }
 
 .settings-button {
     position: absolute;
-    background: $background-base;
-    color: $foreground-z1;
-    border: none;
-    top: 15px;
-    font-size: 1.3em;
-    right: max(env(safe-area-inset-left, 10px), 10px);
-}
-.settings-button:hover {
-    color: $foreground-base;
-    filter: brightness(100%);
+    background-color: var(--bg-glass);
+    border: 1px solid var(--hairline);
+    color: var(--fg-z1);
+    border-radius: 10px;
+    width: 40px;
+    height: 40px;
+    top: 8px;
+    right: max(env(safe-area-inset-right, 12px), 12px);
+    font-size: 1.2em;
+    z-index: 10;
+    transition: color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+
+    @supports (backdrop-filter: blur(12px)) {
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+    }
+    &:active { transform: scale(0.95); }
 }
 
 .button-states {
     display: none;
     position: absolute;
-    top: 60px;
+    top: 100px;
     left: calc(50% - 80px - 10px);
     width: 160px;
     text-align: center;
-    background-color: #272727;
+    background-color: var(--bg-glass);
+    border: 1px solid var(--hairline);
+    border-radius: 12px;
     padding: 0 10px;
-    border-radius: 10px;
-    font-size: 9px;
+    font-size: 10px;
+    color: var(--fg-base);
+    z-index: 5;
 
     .connected & { display: block; }
     .debug & { display: block; }
+}
+
+/* Layout editor (W9): edit mode chrome */
+.layout-editor-bar {
+    display: none;
+    position: absolute;
+    top: 56px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 40;
+    border-radius: 12px;
+    padding: 8px 12px;
+    gap: 8px;
+    align-items: center;
+    font-size: 12px;
+    color: var(--fg-z1);
+
+    &.shown { display: flex; }
+
+    select {
+        background: var(--bg-z2);
+        color: var(--fg-z1);
+        border: 1px solid var(--hairline);
+        border-radius: 8px;
+        padding: 4px 8px;
+        font-family: inherit;
+    }
+}
+body.editing .layout-editor-bar { display: flex; }
+body.editing #btn_show_settings { display: none; }
+
+/* micro:bit 5x5 face (W4) */
+.ubit-face {
+    display: grid;
+    grid-template-columns: repeat(5, 6px);
+    grid-auto-rows: 6px;
+    gap: 2px;
+    padding: 6px;
+    border-radius: 8px;
+    background-color: var(--bg-z2);
+    border: 1px solid var(--hairline);
+    flex: none;
+
+    .ubit-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 2px;
+        background-color: var(--idle-fill);
+        transition: background-color var(--t-fast) var(--ease);
+    }
+    .ubit-dot.on {
+        background-color: var(--accent);
+    }
+    .ubit-dot.pulse {
+        background-color: var(--accent);
+    }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .ubit-face.idle .ubit-dot.breathe {
+        animation: face-breathe 4s var(--ease) infinite;
+    }
+    .ubit-face.idle .ubit-dot.breathe:nth-child(2n) { animation-delay: 1s; }
+    .ubit-face.idle .ubit-dot.breathe:nth-child(3n) { animation-delay: 2s; }
+}
+@keyframes face-breathe {
+    0%, 100% { background-color: var(--idle-fill); }
+    50% { background-color: rgba(96, 165, 250, 0.35); }
 }

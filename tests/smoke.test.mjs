@@ -19,6 +19,9 @@ const layouts = await import("../src/js/layouts.js");
 const bindings = await import("../src/js/bindings.js");
 const controller = await import("../src/js/controller.js");
 const { createExternalInput } = await import("../src/js/external-input.js");
+const shell = await import("../src/js/shell.js");
+const { createUbitFace, IDLE_PATTERN, STATE_PATTERN } = await import("../src/js/ubitface.js");
+const editor = await import("../src/js/layouteditor.js");
 
 /* ------------------------------------------------------------ test 1-4: build */
 
@@ -247,5 +250,95 @@ test("external-input v2: press/hold/release, stick sectors, diagonals, capture",
     assert.equal(captured, 5);
     assert.deepEqual(events, [], "capture leaked an event");
     assert.equal(input.isCapturing(), false);
+    globalThis.localStorage.clear();
+});
+
+/* --------------------------------------------- UX overhaul tests (PLAN 12.5) */
+
+test("theme: effectiveTheme resolves auto/light/dark, invalid falls back to auto", () => {
+    assert.equal(shell.effectiveTheme("auto", true), "dark");
+    assert.equal(shell.effectiveTheme("auto", false), "light");
+    assert.equal(shell.effectiveTheme("dark", false), "dark");
+    assert.equal(shell.effectiveTheme("light", true), "light");
+    assert.equal(shell.effectiveTheme("bogus", true), "dark");   // invalid -> auto
+    assert.equal(shell.effectiveTheme(undefined, false), "light");
+    assert.equal(shell.getThemeMode(), "auto");                  // default
+    shell.setThemeMode("light");
+    assert.equal(shell.getThemeMode(), "light");
+    shell.setThemeMode("auto");
+});
+
+test("portrait variants exist for layouts 1/2/4, none for 9 (edge E4)", () => {
+    assert.ok(layouts.LAYOUTS_PORTRAIT["1"], "layout 1 portrait missing");
+    assert.ok(layouts.LAYOUTS_PORTRAIT["2"], "layout 2 portrait missing");
+    assert.ok(layouts.LAYOUTS_PORTRAIT["4"], "layout 4 portrait missing");
+    assert.equal(layouts.LAYOUTS_PORTRAIT["9"], undefined, "layout 9 must keep the soft hint");
+    // portrait variants cover the same control ids as their landscape source
+    for (const id of ["1", "2"]) {
+        const landIds = layouts.LAYOUTS[id].filter(r => r.kind === "button").map(r => r.id).sort();
+        const portIds = layouts.LAYOUTS_PORTRAIT[id].map(r => r.id).sort();
+        assert.deepEqual(portIds, landIds, `portrait layout ${id} control mismatch`);
+    }
+    // layout 4 portrait keeps the joystick with the UART-safe id "stick"
+    const stick = layouts.LAYOUTS_PORTRAIT["4"].find(r => r.kind === "joystick");
+    assert.equal(stick.id, "stick");
+});
+
+test("ubitface: 25 dots, idle/pulse/state patterns, reduced-motion no-op pulse", () => {
+    const created = [];
+    const makeEl = (tag) => {
+        const el = { tag, className: "", children: [], style: {}, classList: { _s: new Set(), add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); }, toggle(c, on) { on ? this._s.add(c) : this._s.delete(c); }, contains(c) { return this._s.has(c); } } };
+        el.appendChild = (child) => { el.children.push(child); return child; };
+        el.replaceWith = () => {};
+        created.push(el);
+        return el;
+    };
+    const docStub = { createElement: makeEl };
+    // force reduced-motion path by patching matchMedia before module use:
+    const origMM = globalThis.matchMedia;
+    globalThis.matchMedia = () => ({ matches: true, addEventListener() {}, addListener() {} });
+    const face = createUbitFace(docStub);
+    globalThis.matchMedia = origMM;
+    const dots = created.filter(e => e.className === "ubit-dot");
+    assert.equal(dots.length, 25, "face must have 25 dots");
+    assert.ok(created.some(e => String(e.className).includes("ubit-face")), "face root missing");
+    // state patterns are 5x5 with expected dot counts
+    assert.equal(STATE_PATTERN.disconnected.flat().filter(Boolean).length, 1);
+    assert.equal(STATE_PATTERN.connected.flat().filter(Boolean).length, 4);
+    // reduced motion: pulse() must not throw
+    face.showState("connected");
+    face.pulse(); // no-op under reduced motion
+    assert.ok(true);
+});
+
+test("layout editor model: override round-trip, reset, corrupt storage, clamp", () => {
+    globalThis.localStorage.clear();
+    // no overrides -> rows unchanged
+    const rows = [{ id: "A", x: 10, y: 20 }, { id: "B", x: 30, y: 40 }];
+    assert.deepEqual(editor.applyCustom("1", rows, {}), rows);
+    // override A
+    editor.setElementOverride("1", "A", { x: -25, y: 35 });
+    const applied = editor.applyCustom("1", rows, editor.loadCustom());
+    assert.equal(applied[0].x, -25);
+    assert.equal(applied[0].y, 35);
+    assert.equal(applied[1].x, 30); // untouched
+    // clear restores
+    editor.clearLayout("1");
+    assert.deepEqual(editor.applyCustom("1", rows, editor.loadCustom()), rows);
+    // clamp keeps virtual coords in range
+    assert.equal(editor.clampVirtual(100), 60);
+    assert.equal(editor.clampVirtual(-100), -60);
+    // corrupt storage handled by loadCustom
+    globalThis.localStorage.setItem("layoutCustom", "{broken");
+    assert.deepEqual(editor.loadCustom(), {});
+    globalThis.localStorage.clear();
+});
+
+test("onboarding: steps defined, seen/done helpers persist", () => {
+    assert.equal(shell.ONBOARD_STEPS.length, 3);
+    globalThis.localStorage.clear();
+    assert.equal(shell.onboardingSeen(), false);
+    shell.markOnboardingDone();
+    assert.equal(shell.onboardingSeen(), true);
     globalThis.localStorage.clear();
 });

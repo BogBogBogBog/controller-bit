@@ -13,7 +13,16 @@ class CanvasStage {
         this.canvas.setAttribute("id", id);
         node.appendChild(this.canvas);
 
-        addEventListener("resize", () => this.resize());
+        this.onOrientationChange = null;
+        this._lastPortrait = this.isPortrait();
+        addEventListener("resize", () => {
+            this.resize();
+            const p = this.isPortrait();
+            if (p !== this._lastPortrait) {
+                this._lastPortrait = p;
+                if (this.onOrientationChange) { this.onOrientationChange(p); }
+            }
+        });
         this.resize();
 
         console.debug("Created canvas", this.canvas);
@@ -23,13 +32,29 @@ class CanvasStage {
         }, 10);
     }
 
-    /* Resizes the canvas to be the correct size for the current screen */
+    /* Orientation probe (W6): shared by layout selection. */
+    isPortrait() {
+        try { return matchMedia("(orientation: portrait)").matches; }
+        catch (e) { return innerHeight > innerWidth; }
+    }
+
+    /* Resizes the canvas to the correct size for the current screen */
     resize() {
         this.#ctx = this.canvas.getContext("2d");
         this.#height = +getComputedStyle(this.canvas).getPropertyValue("height").slice(0, -2);
         this.#width = +getComputedStyle(this.canvas).getPropertyValue("width").slice(0, -2);
         this.canvas.setAttribute('height', this.#height * this.#dpi);
         this.canvas.setAttribute('width', this.#width * this.#dpi);
+    }
+
+    /* Read a themed colour for canvas drawing (W1/W3): falls back sensibly
+     * when the token is missing. */
+    themeColor(name, fallback) {
+        try {
+            const v = getComputedStyle(this.canvas.parentElement || document.documentElement)
+                .getPropertyValue(name).trim();
+            return v || fallback;
+        } catch (e) { return fallback; }
     }
 
     /* Translate a screen x coordinate to a canvas x coordinate */
@@ -99,6 +124,20 @@ class CanvasStage {
 
 }
 
+/* Shared canvas palette (W3): read from theme tokens, cached per draw pass. */
+function canvasPalette(ctx) {
+    const host = ctx.canvas.parentElement || document.documentElement;
+    const cs = getComputedStyle(host);
+    const v = (name, fb) => cs.getPropertyValue(name).trim() || fb;
+    return {
+        idle: v("--idle-fill", "rgba(255,255,255,0.07)"),
+        active: v("--press-fill", "rgba(255,255,255,0.14)"),
+        idleStroke: v("--hairline", "rgba(255,255,255,0.08)"),
+        label: v("--fg-z2", "#e6e9ee"),
+        alt: v("--fg-base", "#9aa1ad"),
+    };
+}
+
 class Element {
     gamepad;
     id;
@@ -110,7 +149,9 @@ class Element {
     isInside;
     isActive;
     type = "Element";
-    
+    /* Layout editor scale factor (W9): 1 = default size. */
+    scale = 1;
+
     constructor(opts, gamepad) {
         let _opts = Object.assign({
             id: null,
@@ -125,18 +166,19 @@ class Element {
         this.alignX = _opts.alignX;
         this.alignY = _opts.alignY;
         this.gamepad = gamepad;
+        if (typeof _opts.scale === "number") { this.scale = _opts.scale; }
     }
 
     /* Used for initializing the element onto the stage */
     init() {}
 
     /* Get the x-axis scaling factor (currently unused, only the y scaling factor is in use) */
-    getScaleX(ctx) { 
+    getScaleX(ctx) {
         return ctx.canvas.width / 100;
     }
 
     /* Get the y-axis scaling factor */
-    getScaleY(ctx) { 
+    getScaleY(ctx) {
         return ctx.canvas.height / 100;
     }
 
@@ -178,9 +220,10 @@ class Element {
 export class Square extends Element {
     draw(ctx) {
         this.path = new Path2D();
-        let w = this.getScaleY(ctx) * 20;
+        const p = canvasPalette(ctx);
+        let w = this.getScaleY(ctx) * 20 * this.scale;
         this.path.rect(this.getX(ctx) - (w/2), this.getY(ctx) - (w/2), w, w);
-        ctx.fillStyle = `rgba(100, 100, 100, 0.8)`;
+        ctx.fillStyle = p.idle;
         ctx.fill(this.path);
     }
 }
@@ -241,32 +284,37 @@ export class GamepadButton extends TouchElement {
 
     draw(ctx) {
         this.path = new Path2D();
+        const p = canvasPalette(ctx);
+        const r = this.getScaleY(ctx) * 10 * this.scale;
         if (this.shape === "round") {
-            this.path.arc(this.getX(ctx), this.getY(ctx), this.getScaleY(ctx) * 10, 0, 4*Math.PI, true);
+            this.path.arc(this.getX(ctx), this.getY(ctx), r, 0, 4*Math.PI, true);
         } else if (this.shape === "square") {
-            let w = this.getScaleY(ctx) * 20;
+            let w = r * 2;
             this.path.rect(this.getX(ctx) - (w/2), this.getY(ctx) - (w/2), w, w);
         }
         if (this.isActive) {
-            ctx.fillStyle = `rgba(80, 80, 80, 1)`;
+            ctx.fillStyle = p.active;
         } else {
-            ctx.fillStyle = `rgba(100, 100, 100, 0.8)`;
+            ctx.fillStyle = p.idle;
         }
         ctx.fill(this.path);
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = p.idleStroke;
+        ctx.stroke(this.path);
 
-        let s = `${Math.floor((this.getScaleY(ctx)*8).toString())}px 'Press Start 2P'`;
-        ctx.font = s;
+        /* Label: Kufam (brand font) at a readable size (fixes 8px Press Start 2P, A4). */
+        ctx.font = `500 ${Math.max(14, Math.floor(r * 0.9))}px 'Kufam', monospace`;
         ctx.textBaseline = "middle";
         ctx.textAlign = "center";
-        ctx.fillStyle = `rgba(255, 255, 255, 1)`;
+        ctx.fillStyle = p.label;
         ctx.fillText(this.id, this.getX(ctx), this.getY(ctx));
 
         if ((this.altText !== null) && (this.gamepad.showAltText)) {
             ctx.beginPath();
-            ctx.font = `${Math.floor((this.getScaleY(ctx)*3).toString())}px 'Press Start 2P'`;
+            ctx.font = `400 ${Math.max(12, Math.floor(r * 0.45))}px 'Kufam', monospace`;
             ctx.textBaseline = "middle";
             ctx.textAlign = "center";
-            ctx.fillStyle = `rgba(150, 150, 150, 1)`;
+            ctx.fillStyle = p.alt;
             let ax = this.getX(ctx);
             let ay = this.getY(ctx);
             switch (this.altTextAlign) {
@@ -402,21 +450,27 @@ export class GamepadJoystick extends TouchElement {
     draw(ctx) {
         this.cX = this.getX(ctx);
         this.cY = this.getY(ctx);
-        this.cR = this.getScaleY(ctx) * 25;
+        this.cR = this.getScaleY(ctx) * 25 * this.scale;
 
+        const p = canvasPalette(ctx);
         this.path = new Path2D();
         this.path.arc(this.cX, this.cY, this.cR, 0, 4*Math.PI, true);
         if (this.isActive) {
-            ctx.fillStyle = `rgba(85, 85, 85, 0.8)`;
+            ctx.fillStyle = p.active;
         } else {
-            ctx.fillStyle = `rgba(100, 100, 100, 0.8)`;
+            ctx.fillStyle = p.idle;
         }
         ctx.fill(this.path);
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = p.idleStroke;
+        ctx.stroke(this.path);
 
         ctx.beginPath();
-        ctx.arc(this.cX + this.mouseX, this.cY - this.mouseY, this.getScaleY(ctx) * 15, 0, 4*Math.PI, true);
-        ctx.fillStyle = `rgba(130, 130, 130, 1)`;
+        ctx.arc(this.cX + this.mouseX, this.cY - this.mouseY, this.getScaleY(ctx) * 15 * this.scale, 0, 4*Math.PI, true);
+        ctx.fillStyle = p.label;
+        ctx.globalAlpha = 0.25;
         ctx.fill();
+        ctx.globalAlpha = 1;
 
     }
 
@@ -431,12 +485,16 @@ export function joystickKnobOffset(nx, ny, radius) {
     return { x: nx * radius || 0, y: -(ny * radius) || 0 };
 }
 
-import { LAYOUTS } from "./layouts.js";
+import { LAYOUTS, LAYOUTS_PORTRAIT } from "./layouts.js";
+import { applyCustom, loadCustom } from "./layouteditor.js";
 
 export class Gamepad {
     stage;
     #width;
     #height;
+    /* Layout editor flag (W9): while true, touch handlers stop driving
+     * controls and the editor's own pointer handlers take over (edge E2). */
+    editMode = false;
 
     #touches = {};
     #keybindings = {};
@@ -521,6 +579,7 @@ export class Gamepad {
     /* Event handler for mouse events, will just translate the event to a more common form
      * before further processing. */
     handleMouseEvent(e) {
+        if (this.editMode) { return; } // editor owns the canvas (edge E2)
         const typedict = {"mousedown": "start", "mouseup": "end", "mousemove": "move"}
         this.processGamepadTouchEvent({
             x: e.clientX,
@@ -533,6 +592,7 @@ export class Gamepad {
     /* Event handler for touch events, will just translate the event to a more common form
      * before further processing. */
     handleTouchEvent(e) {
+        if (this.editMode) { return; } // editor owns the canvas (edge E2)
         e.preventDefault();
         const typedict = {"touchstart": "start", "touchend": "end", "touchcancel": "end", "touchmove": "move"}
         for (let i = 0; i < e.changedTouches.length; i++) {
@@ -640,12 +700,16 @@ export class Gamepad {
     }
 
     /* Initialize gamepad with a predefined layout.
-     * Layouts are data (layouts.js); "4" is the controller-bit addition
-     * (left two-axis joystick + four 1/2/3/4 buttons, no UART - PLAN 2.21). */
+     * Orientation-aware (W6): portrait variants for layouts 1/2/4; layout 9
+     * keeps its landscape arrangement. User overrides from the layout editor
+     * (W9) are applied on top of either variant. */
     setGamepadLayout(variant) {
         console.debug(`Setting the gamepad layout to ${variant}, deleting all current elements.`);
+        this.currentLayoutId = variant;
         this.removeAllElements();
-        const rows = LAYOUTS[variant] || [];
+        const portrait = this.stage.isPortrait();
+        const source = (portrait && LAYOUTS_PORTRAIT[variant]) ? LAYOUTS_PORTRAIT[variant] : (LAYOUTS[variant] || []);
+        const rows = applyCustom(variant, source, loadCustom());
         for (const row of rows) {
             let element;
             if (row.kind === "square") {
@@ -655,8 +719,14 @@ export class Gamepad {
             } else {
                 element = new GamepadButton(row);
             }
+            if (typeof row.scale === "number") { element.scale = row.scale; }
             this.addElements([element]);
         }
+    }
+
+    /* Re-apply the current layout (orientation flip, editor change). */
+    refreshLayout() {
+        if (this.currentLayoutId) { this.setGamepadLayout(this.currentLayoutId); }
     }
 
     /* --------------------------------------------------------------------

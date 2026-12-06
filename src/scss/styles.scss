@@ -1,20 +1,66 @@
 @import '@fortawesome/fontawesome-free/css/all.css';
 
-$background-base: #454545;
-$foreground-base: #9c9c9c;
-$background-z1: #333333;
-$foreground-z1: #b5b5b5;
-$background-z2: #252525;
-$foreground-z2: #b5b5b5;
+/* controller-bit theme tokens (PLAN 12.2/12.4, W1).
+ * Graphite ramp; blue accent; light+dark via data-theme, auto via media. */
+:root, [data-theme="dark"] {
+    --bg-base: #16181d;
+    --bg-z1: #1f2229;
+    --bg-z2: #272b34;
+    --bg-glass: rgba(31, 34, 41, 0.72);
+    --fg-base: #9aa1ad;
+    --fg-z1: #c3c9d4;
+    --fg-z2: #e6e9ee;
+    --hairline: rgba(255, 255, 255, 0.08);
+    --accent: #60a5fa;
+    --accent-ink: #0b1220;          /* text on accent */
+    --danger: #f87171;
+    --info: #7dd3fc;
+    --success: #4ade80;
+    --warning: #fbbf24;
+    --press-fill: rgba(255, 255, 255, 0.14);
+    --idle-fill: rgba(255, 255, 255, 0.07);
+}
+[data-theme="light"] {
+    --bg-base: #eef0f4;
+    --bg-z1: #ffffff;
+    --bg-z2: #f5f6f9;
+    --bg-glass: rgba(255, 255, 255, 0.78);
+    --fg-base: #5b6472;
+    --fg-z1: #3a414d;
+    --fg-z2: #1c2129;
+    --hairline: rgba(28, 33, 41, 0.1);
+    --accent: #2f6fed;
+    --accent-ink: #ffffff;
+    --danger: #dc2626;
+    --info: #0284c7;
+    --success: #16a34a;
+    --warning: #d97706;
+    --press-fill: rgba(28, 33, 41, 0.18);
+    --idle-fill: rgba(28, 33, 41, 0.08);
+}
 
-$color-danger: #c32222;
-$color-info: #0374a8;
-$color-success: #008000;
-$color-warning: #d99b0b;
+/* Motion tokens (W10): one curve, named transitions only. */
+:root {
+    --ease: cubic-bezier(0.2, 0, 0, 1);
+    --t-fast: 120ms;
+    --t-slow: 320ms;
+}
+
+$background-base: var(--bg-base);
+$foreground-base: var(--fg-base);
+$background-z1: var(--bg-z1);
+$foreground-z1: var(--fg-z1);
+$background-z2: var(--bg-z2);
+$foreground-z2: var(--fg-z2);
+
+$color-danger: var(--danger);
+$color-info: var(--info);
+$color-success: var(--success);
+$color-warning: var(--warning);
 
 @import "main.scss";
 @import "statusline.scss";
 @import "settings.scss";
 @import "gamepad.scss";
 @import "landscape-warning.scss";
-
+@import "onboarding.scss";

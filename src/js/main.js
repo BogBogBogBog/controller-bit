@@ -6,6 +6,9 @@ import { CONTROL_CODES, CONTROL_IDS, getButtonMap, setButtonBinding, getButtonFo
          physicalLabel, sectorLabel } from './bindings.js';
 import * as controller from './controller.js';
 import { createExternalInput } from './external-input.js';
+import { createUbitFace } from './ubitface.js';
+import { initShell } from './shell.js';
+import * as layouteditor from './layouteditor.js';
 
 /* aliases used by the settings UI below */
 const DIRECTION_ROWS_SAFE = ["up", "down", "left", "right", "upleft", "upright", "downleft", "downright"];
@@ -36,16 +39,12 @@ if (navigator.serviceWorker) {
     });
 }
 
-/* Allow the ignore-landscape-warning button to work */
-document.getElementById("btn_ignore_landscape_warning").addEventListener("click", () => {
-    document.body.classList.add("ignore-landscape-warning");
-});
-
 /* Show a warning if bluetooth is unavailable in the browser. */
 if (!navigator.bluetooth) {
-    //alert("Bluetooth not enabled in your browser, this won't work...");
     console.error("You do not have a bluetooth enabled browser, you need to have a bluetooth enabled browser...");
-    notif_alert("Your browser does not seem to support bluetooth, try using Google Chrome or Microsoft Edge.");
+    notif_alert("Your browser does not seem to support bluetooth. On iPhone, open this page in the Bluefy browser. Otherwise try Chrome or Edge.");
+    const helperText = document.getElementById("helper-text");
+    if (helperText) { helperText.textContent = "This browser has no Web Bluetooth. Open this page in Chrome or Edge — or in the free Bluefy browser on iPhone."; }
 }
 
 /* Define and initialize things */
@@ -53,6 +52,29 @@ let gamepad = new Gamepad();
 window.gamepad = gamepad;
 let ubit = new uBitBLE();
 window.ubit = ubit;
+
+/* micro:bit face (W4) + statusline states (W5) */
+const face = createUbitFace(document);
+const statusFaceEl = document.getElementById("status-face");
+if (statusFaceEl) {
+    while (statusFaceEl.firstChild) { statusFaceEl.removeChild(statusFaceEl.firstChild); }
+    statusFaceEl.replaceWith(face.el);
+    face.el.id = "status-face";
+}
+
+/* Onboarding + theme + helper card (W1/W7) */
+initShell({ document, face });
+
+/* Orientation flip (W6): re-apply the layout when the phone rotates. */
+gamepad.stage.onOrientationChange = () => gamepad.refreshLayout();
+
+/* Soft portrait hint for layout 9 only (E4). */
+const portraitHint = document.getElementById("portrait-hint");
+function updatePortraitHint() {
+    if (!portraitHint) { return; }
+    portraitHint.classList.toggle("shown",
+        gamepad.currentLayoutId === "9" && gamepad.stage.isPortrait());
+}
 
 /* Setup storage and picker for the gamepad layout */
 document.querySelector(".settings-dialog #layout").addEventListener("change", (v) => {
@@ -160,6 +182,7 @@ gamepad.onTouchEvent(e => {
 function sendControlEvent(controlId, action) {
     const code = CONTROL_CODES[controlId];
     if (!code) { return; }
+    if (action === "touchstart") { face.pulse(); } // decorative event feedback (W4)
     if (ubit.isConnected()) {
         ubit.sendEvent(MESEvents.MES_DPAD_CONTROLLER_ID,
             action === "touchstart" ? code.down : code.up);
@@ -232,13 +255,15 @@ addEventListener("gamepaddisconnected", () => {
     gamepad.clearExternalState();
 });
 
-/* Setup handlers for ubit (bluetooth) events */
+/* Setup handlers for ubit (bluetooth) events + face/helper states (W4/W5/W7) */
 ubit.onConnect(() => {
     document.body.classList.add("connected");
+    face.showState("connected");
 });
 
 ubit.onDisconnect(() => {
     document.body.classList.remove("connected");
+    face.showState("disconnected");
 });
 
 
@@ -433,5 +458,120 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
         };
         render();
         onChangeBindings(render);
+    }
+}
+
+/* ------------------------------------------------- layout editor (W9) */
+{
+    const editBtn = document.getElementById("btn_edit_layout");
+    const bar = document.getElementById("layout-editor-bar");
+    const addSelect = document.getElementById("editor-add-control");
+    const removeBtn = document.getElementById("editor-remove");
+    const resetBtn = document.getElementById("editor-reset");
+    const doneBtn = document.getElementById("editor-done");
+    let selectedId = null;
+
+    function setEditing(on) {
+        document.body.classList.toggle("editing", on);
+        gamepad.editMode = on;
+        gamepad.stage.canvas.style.touchAction = on ? "none" : "";
+        if (!on) { selectedId = null; }
+        bar.classList.toggle("shown", on);
+    }
+
+    editBtn.addEventListener("click", () => setEditing(true));
+    doneBtn.addEventListener("click", () => setEditing(false));
+
+    removeBtn.addEventListener("click", () => {
+        if (!selectedId) { return; }
+        const over = layouteditor.loadCustom()[gamepad.currentLayoutId] || {};
+        const count = Object.keys(over).length + gamepad.registeredElements.length;
+        if (count <= 1) { return; } // never leave an empty layout
+        // removal = mark with scale 0 (kept out of custom removal complexity)
+        layouteditor.setElementOverride(gamepad.currentLayoutId, selectedId, { x: 0, y: 0, scale: 0.0001, removed: true });
+        gamepad.refreshLayout();
+        selectedId = null;
+    });
+
+    resetBtn.addEventListener("click", () => {
+        layouteditor.clearLayout(gamepad.currentLayoutId);
+        gamepad.refreshLayout();
+        selectedId = null;
+    });
+
+    addSelect.addEventListener("change", () => {
+        const kind = addSelect.value;
+        if (!kind) { return; }
+        const isStick = kind === "joystick";
+        const id = isStick ? "stick" : kind;
+        // add = pre-seed a custom override so refreshLayout includes it;
+        // gamepad.setGamepadLayout unions preset rows with custom-only rows
+        layouteditor.setElementOverride(gamepad.currentLayoutId, `add:${id}:${Date.now()}`, { x: 0, y: 0, scale: 1, add: isStick ? "joystick" : "button", control: id });
+        gamepad.refreshLayout();
+        addSelect.value = "";
+    });
+
+    /* editor gestures on the canvas: tap = select, drag = move */
+    const canvas = gamepad.stage.canvas;
+    let dragging = null;
+    const toVirtual = (clientX, clientY) => {
+        const rect = canvas.getBoundingClientRect();
+        const sy = canvas.height / rect.height; // device px per css px
+        const cx = (clientX - rect.left) * sy;
+        const cy = (clientY - rect.top) * sy;
+        // virtual units: scale = canvasHeight/100, origin per alignment is
+        // handled by converting to fraction-of-height offset from centre
+        return { fx: (cx / canvas.height) - 0.5, fy: (cy / canvas.height) - 0.5 };
+    };
+
+    canvas.addEventListener("pointerdown", (e) => {
+        if (!gamepad.editMode) { return; }
+        e.preventDefault();
+        const target = gamepad.stage.getTarget(e.clientX, e.clientY);
+        selectedId = target ? target.id : null;
+        if (target) {
+            dragging = { id: target.id, startFx: toVirtual(e.clientX, e.clientY).fx, startFy: toVirtual(e.clientX, e.clientY).fy,
+                         origX: target.x, origY: target.y };
+        }
+    });
+    canvas.addEventListener("pointermove", (e) => {
+        if (!gamepad.editMode || !dragging) { return; }
+        e.preventDefault();
+        const p = toVirtual(e.clientX, e.clientY);
+        const nx = layouteditor.clampVirtual(dragging.origX + (p.fx * 100 - 0)); // virtual x offset from centre
+        const ny = layouteditor.clampVirtual(dragging.origY + (p.fy * 100 - 0));
+        dragging.curX = nx; dragging.curY = ny;
+    });
+    const endDrag = () => {
+        if (!dragging) { return; }
+        if (typeof dragging.curX === "number") {
+            layouteditor.setElementOverride(gamepad.currentLayoutId, dragging.id,
+                { x: dragging.curX, y: dragging.curY });
+            gamepad.refreshLayout();
+        }
+        dragging = null;
+    };
+    canvas.addEventListener("pointerup", endDrag);
+    canvas.addEventListener("pointercancel", endDrag);
+}
+
+/* ------------------------------------------------- helper card (W7) */
+{
+    const helperBtn = document.getElementById("btn_connect_helper");
+    const dismissBtn = document.getElementById("helper-dismiss");
+    const dismissKey = "helperDismissed";
+    if (dismissBtn) {
+        dismissBtn.addEventListener("click", () => {
+            document.body.classList.remove("disconnected-help");
+            try { sessionStorage.setItem(dismissKey, "true"); } catch (e) { /* ignore */ }
+        });
+        try {
+            if (sessionStorage.getItem(dismissKey) === "true") {
+                document.body.classList.remove("disconnected-help");
+            }
+        } catch (e) { /* ignore */ }
+    }
+    if (helperBtn) {
+        helperBtn.addEventListener("click", () => document.getElementById("btn_connect").click());
     }
 }

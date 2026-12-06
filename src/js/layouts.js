@@ -63,3 +63,39 @@ export const LAYOUT_OPTIONS = [
     { value: "4", label: "Joystick + Buttons (1/2/3/4)" },
     { value: "9", label: "Joystick + Joystick (Needs more advanced micro:bit code)" },
 ];
+
+/*
+ * Portrait variants (PLAN 12.8/W6): controls stack vertically so a held-up
+ * phone keeps every control reachable. Joystick on the lower half, buttons
+ * on the upper half, tighter x spread. Layout 9 has no portrait variant
+ * (edge E4) - it keeps a soft hint instead.
+ */
+export const LAYOUTS_PORTRAIT = {
+    "1": [
+        { kind: "button", id: "3", x: 0, y: -42, alignX: "center", alignY: "center", shape: "round", keyboardButton: "3", altText: "3", altTextAlign: "bottom" },
+        { kind: "button", id: "1", x: -18, y: -32, alignX: "center", alignY: "center", shape: "round", keyboardButton: "1", altText: "1", altTextAlign: "bottom" },
+        { kind: "button", id: "4", x: 18, y: -32, alignX: "center", alignY: "center", shape: "round", keyboardButton: "4", altText: "4", altTextAlign: "bottom" },
+        { kind: "button", id: "2", x: 0, y: -22, alignX: "center", alignY: "center", shape: "round", keyboardButton: "2", altText: "2", altTextAlign: "bottom" },
+        { kind: "button", id: "A", x: 0, y: 8, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowUp", altText: "▲", altTextAlign: "bottom" },
+        { kind: "button", id: "B", x: 0, y: 34, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowDown", altText: "▼", altTextAlign: "top" },
+        { kind: "button", id: "C", x: -24, y: 21, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowLeft", altText: "◀", altTextAlign: "right" },
+        { kind: "button", id: "D", x: 24, y: 21, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowRight", altText: "▶", altTextAlign: "left" },
+    ],
+    "2": [
+        { kind: "button", id: "3", x: 0, y: -42, alignX: "center", alignY: "center", shape: "square", keyboardButton: "3" },
+        { kind: "button", id: "1", x: -18, y: -32, alignX: "center", alignY: "center", shape: "square", keyboardButton: "1" },
+        { kind: "button", id: "4", x: 18, y: -32, alignX: "center", alignY: "center", shape: "square", keyboardButton: "4" },
+        { kind: "button", id: "2", x: 0, y: -22, alignX: "center", alignY: "center", shape: "square", keyboardButton: "2" },
+        { kind: "button", id: "A", x: 0, y: 8, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowUp", altText: "▲", altTextAlign: "bottom" },
+        { kind: "button", id: "B", x: 0, y: 34, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowDown", altText: "▼", altTextAlign: "top" },
+        { kind: "button", id: "C", x: -24, y: 21, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowLeft", altText: "◀", altTextAlign: "right" },
+        { kind: "button", id: "D", x: 24, y: 21, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowRight", altText: "▶", altTextAlign: "left" },
+    ],
+    "4": [
+        { kind: "joystick", id: "stick", x: -28, y: 24, alignX: "center", alignY: "center" },
+        { kind: "button", id: "1", x: 20, y: -32, alignX: "center", alignY: "center", shape: "round", keyboardButton: "1", altText: "1", altTextAlign: "bottom" },
+        { kind: "button", id: "2", x: 20, y: 0, alignX: "center", alignY: "center", shape: "round", keyboardButton: "2", altText: "2", altTextAlign: "top" },
+        { kind: "button", id: "3", x: 2, y: -16, alignX: "center", alignY: "center", shape: "round", keyboardButton: "3", altText: "3", altTextAlign: "left" },
+        { kind: "button", id: "4", x: 20, y: -16, alignX: "center", alignY: "center", shape: "round", keyboardButton: "4", altText: "4", altTextAlign: "right" },
+    ],
+};
