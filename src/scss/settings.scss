@@ -192,6 +192,12 @@
         }
     }
 
+    .remap-hint {
+        font-size: 0.75em;
+        color: $foreground-base;
+        margin: 2px 0 6px 0;
+    }
+
     .rebind-button, .remap-reset {
         background-color: $background-z1;
         color: $foreground-z1;
@@ -203,5 +209,21 @@
 
     .remap-reset {
         margin-top: 8px;
+    }
+
+    .dir-chip {
+        background-color: $background-z1;
+        color: $foreground-base;
+        border: 1px solid transparent;
+        border-radius: 4px;
+        padding: 3px 8px;
+        margin: 0 3px 3px 0;
+        font-size: 0.9em;
+        cursor: pointer;
+
+        &.on {
+            background-color: $color-success;
+            color: #ffffff;
+        }
     }
 }

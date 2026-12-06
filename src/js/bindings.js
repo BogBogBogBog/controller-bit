@@ -1,21 +1,20 @@
 /*
- * Single source of truth for control -> MES event codes and physical
- * controller bindings. See PLAN.md 4.4. Pure data + localStorage; no DOM.
+ * Single source of truth for control -> MES event codes and the physical
+ * controller bindings. See PLAN.md 4.4 (rev 2). Pure data + localStorage.
  *
- * CONTROL_CODES: what each on-screen control SENDS. Fixed by the micro:bit
- * MES_DPAD protocol (microbit-dal MESEvents.h; values cross-checked against
- * upstream uBit.js:26-44). Identity mapping by design so on-screen labels
- * always match what is sent (PLAN 2.23) - labels render from here.
+ * The v1 model (rows keyed by physical button, values = control ids) was
+ * inverted and confusing: rebind captured a physical index and stored it as
+ * a control id. The v2 model matches how users think:
  *
- * DEFAULT_BINDINGS: which PHYSICAL controller inputs drive which controls.
- * Row keys: "btn:<index>" (W3C standard mapping buttons 0..7) and
- * "dir:<sector>" (8 stick directions). Values: array of control ids -
- * one entry = single binding, multiple entries = combo (all must be held
- * for DOWN, any release fires UP; PLAN 2.14, edge 6.6).
+ *   CONTROL_CODES      what each micro:bit BLE button SENDS (fixed by the
+ *                      MES_DPAD protocol; labels render from these so labels
+ *                      never lie - PLAN 2.23)
+ *   BUTTON_MAP         physical controller button index -> BLE control id
+ *                      ("which pad button sends micro:bit A?")
+ *   DIRECTION_MAP      stick sector -> BLE control ids fired (a diagonal
+ *                      fires both members at once - PLAN 2.20)
  *
- * Note on defaults (PLAN 2.22): layout 4's four on-screen buttons are ids
- * 1/2/3/4 and the joystick sectors default to A/B/C/D, so nothing collides
- * out of the box.
+ * Bindings persist as JSON in localStorage["controllerBindingsV2"].
  */
 
 /* Matches uBit.js MESEvents exactly - keep in sync. */
@@ -32,129 +31,179 @@ export const CONTROL_CODES = {
 
 export const CONTROL_IDS = Object.keys(CONTROL_CODES);
 
-export const DEFAULT_BINDINGS = {
-    "btn:0": ["A"],   // standard mapping: 0=A(bottom), 1=B(right),
-    "btn:1": ["B"],   // 2=X(left), 3=Y(top), 4=LB, 5=RB, 6=LT, 7=RT
-    "btn:2": ["C"],
-    "btn:3": ["D"],
-    "btn:4": ["1"],
-    "btn:5": ["2"],
-    "btn:6": ["3"],
-    "btn:7": ["4"],
-    "dir:up": ["A"],
-    "dir:down": ["B"],
-    "dir:left": ["C"],
-    "dir:right": ["D"],
-    "dir:upleft": ["A", "C"],
-    "dir:upright": ["A", "D"],
-    "dir:downleft": ["B", "C"],
-    "dir:downright": ["B", "D"],
+/* Default: physical button 0 (pad A/bottom) sends micro:bit A, and so on
+ * across the standard mapping's face buttons; LB/RB/LT/RT send 1-4. */
+export const DEFAULT_BUTTON_MAP = {
+    "0": "A",   // pad A (bottom)      -> micro:bit A
+    "1": "B",   // pad B (right)       -> micro:bit B
+    "2": "C",   // pad X (left)        -> micro:bit C
+    "3": "D",   // pad Y (top)         -> micro:bit D
+    "4": "1",   // pad LB              -> micro:bit 1
+    "5": "2",   // pad RB              -> micro:bit 2
+    "6": "3",   // pad LT              -> micro:bit 3
+    "7": "4",   // pad RT              -> micro:bit 4
 };
 
-export const DIRECTION_ROWS = [
-    "dir:up", "dir:down", "dir:left", "dir:right",
-    "dir:upleft", "dir:upright", "dir:downleft", "dir:downright",
-];
+/* Stick sectors fire the same BLE buttons the on-screen d-pad does. */
+export const DEFAULT_DIRECTION_MAP = {
+    "up": ["A"],
+    "down": ["B"],
+    "left": ["C"],
+    "right": ["D"],
+    "upleft": ["A", "C"],
+    "upright": ["A", "D"],
+    "downleft": ["B", "C"],
+    "downright": ["B", "D"],
+};
 
-export const BUTTON_ROWS = [
-    "btn:0", "btn:1", "btn:2", "btn:3", "btn:4", "btn:5", "btn:6", "btn:7",
-];
+export const DIRECTION_ROWS = Object.keys(DEFAULT_DIRECTION_MAP);
 
-const STORAGE_KEY = "controllerBindings";
+const STORAGE_KEY = "controllerBindingsV2";
 
 /* ------------------------------------------------------------------ state */
 
-let bindings = null;
+let state = null; // { buttons: {idxStr: controlId}, directions: {sector: [ids]} }
 const listeners = [];
 
 function load() {
-    if (bindings) { return bindings; }
+    if (state) { return state; }
     try {
         const raw = (typeof localStorage !== "undefined") ? localStorage.getItem(STORAGE_KEY) : null;
         if (raw) {
             const parsed = JSON.parse(raw);
-            if (parsed && typeof parsed === "object") {
-                // merge over defaults so new rows added in later versions exist
-                bindings = Object.assign({}, DEFAULT_BINDINGS, parsed);
-                return bindings;
+            if (parsed && typeof parsed === "object"
+                && parsed.buttons && typeof parsed.buttons === "object"
+                && parsed.directions && typeof parsed.directions === "object") {
+                state = {
+                    buttons: Object.assign({}, DEFAULT_BUTTON_MAP, parsed.buttons),
+                    directions: Object.assign({}, DEFAULT_DIRECTION_MAP, parsed.directions),
+                };
+                return state;
             }
         }
     } catch (e) {
         // corrupt JSON -> fall through to defaults (PLAN edge 6.10)
     }
-    bindings = Object.assign({}, DEFAULT_BINDINGS);
-    return bindings;
+    state = {
+        buttons: Object.assign({}, DEFAULT_BUTTON_MAP),
+        directions: Object.assign({}, DEFAULT_DIRECTION_MAP),
+    };
+    return state;
 }
 
 function save() {
     try {
         if (typeof localStorage !== "undefined") {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(bindings));
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
         }
     } catch (e) {
         // localStorage unavailable (private mode); session-only (PLAN edge 6.9)
     }
 }
 
-/* -------------------------------------------------------------------- api */
-
-export function getBindings() {
-    return Object.assign({}, load());
+function changed() {
+    for (const cb of listeners) { cb(); }
 }
 
-export function getBinding(rowKey) {
-    return (load()[rowKey] || []).slice();
+/* -------------------------------------------------------------------- api */
+
+/** Copy of the physical->control map. Keys are physical index strings. */
+export function getButtonMap() {
+    return Object.assign({}, load().buttons);
+}
+
+/** Which control id a physical button currently sends (or null). */
+export function getControlForButton(physicalIdx) {
+    return load().buttons[String(physicalIdx)] || null;
+}
+
+/** Which physical index currently drives a control (or null). */
+export function getButtonForControl(controlId) {
+    const { buttons } = load();
+    for (const [idxStr, ctrl] of Object.entries(buttons)) {
+        if (ctrl === controlId) { return Number(idxStr); }
+    }
+    return null;
 }
 
 /**
- * Set the control ids bound to a physical row.
- * @param {string} rowKey e.g. "btn:0" or "dir:upleft"
- * @param {string[]} controlIds e.g. ["A"] or ["A","C"]; empty array clears
+ * Bind a physical controller button to a micro:bit button. Enforces
+ * 1:1 for buttons: any other physical button bound to this control is
+ * cleared first (one pad button per BLE button).
+ * @param {string} controlId "A".."D"|"1".."4"
+ * @param {number} physicalIdx
  */
-export function setBinding(rowKey, controlIds) {
-    const valid = controlIds.filter(id => CONTROL_CODES.hasOwnProperty(id));
-    load()[rowKey] = valid;
+export function setButtonBinding(controlId, physicalIdx) {
+    if (!CONTROL_CODES.hasOwnProperty(controlId)) { return; }
+    const { buttons } = load();
+    // clear other physical buttons bound to this control
+    for (const [idxStr, ctrl] of Object.entries(buttons)) {
+        if (ctrl === controlId && Number(idxStr) !== physicalIdx) {
+            delete buttons[idxStr];
+        }
+    }
+    buttons[String(physicalIdx)] = controlId;
     save();
-    for (const cb of listeners) { cb(rowKey, valid); }
+    changed();
+}
+
+/** Copy of the sector->controls map. */
+export function getDirectionMap() {
+    const out = {};
+    for (const [k, v] of Object.entries(load().directions)) { out[k] = v.slice(); }
+    return out;
+}
+
+/** Control ids fired by a stick sector (empty array at centre/unknown). */
+export function getDirectionControls(sector) {
+    return (load().directions[sector] || []).slice();
+}
+
+/** Rebind a stick sector to fire different control ids. */
+export function setDirectionControls(sector, controlIds) {
+    const valid = controlIds.filter(id => CONTROL_CODES.hasOwnProperty(id));
+    load().directions[sector] = valid;
+    save();
+    changed();
 }
 
 export function resetBindings() {
-    bindings = Object.assign({}, DEFAULT_BINDINGS);
+    state = {
+        buttons: Object.assign({}, DEFAULT_BUTTON_MAP),
+        directions: Object.assign({}, DEFAULT_DIRECTION_MAP),
+    };
     save();
-    for (const cb of listeners) { cb("*", null); }
+    changed();
 }
 
 export function onChange(cb) {
     listeners.push(cb);
 }
 
-/* Human-readable labels for the remap UI. */
-export function rowLabel(rowKey) {
-    if (rowKey.startsWith("btn:")) {
-        const names = {
-            0: "Button 0 (A / bottom)",
-            1: "Button 1 (B / right)",
-            2: "Button 2 (X / left)",
-            3: "Button 3 (Y / top)",
-            4: "Button 4 (LB)",
-            5: "Button 5 (RB)",
-            6: "Button 6 (LT)",
-            7: "Button 7 (RT)",
-        };
-        return names[rowKey.slice(4)] || `Button ${rowKey.slice(4)}`;
-    }
-    if (rowKey.startsWith("dir:")) {
-        const names = {
-            up: "Stick up", down: "Stick down", left: "Stick left", right: "Stick right",
-            upleft: "Stick up-left", upright: "Stick up-right",
-            downleft: "Stick down-left", downright: "Stick down-right",
-        };
-        return names[rowKey.slice(4)] || rowKey;
-    }
-    return rowKey;
+/* ------------------------------------------------------------ labels */
+
+/** Human label for a physical controller button, e.g. "Button 0 (pad A)". */
+export function physicalLabel(physicalIdx) {
+    const names = {
+        0: "Button 0 (pad A / bottom)", 1: "Button 1 (pad B / right)",
+        2: "Button 2 (pad X / left)", 3: "Button 3 (pad Y / top)",
+        4: "Button 4 (LB)", 5: "Button 5 (RB)",
+        6: "Button 6 (LT)", 7: "Button 7 (RT)",
+    };
+    return names[physicalIdx] || `Button ${physicalIdx}`;
 }
 
-/** "A", "1", or "A + C" for combos. */
-export function bindingLabel(controlIds) {
-    return (controlIds || []).join(" + ") || "—";
+/** Human label for a micro:bit button row, e.g. "micro:bit A". */
+export function controlLabel(controlId) {
+    return `micro:bit ${controlId}`;
+}
+
+/** Human label for a stick sector, e.g. "Stick up-left". */
+export function sectorLabel(sector) {
+    const names = {
+        up: "Stick up", down: "Stick down", left: "Stick left", right: "Stick right",
+        upleft: "Stick up-left", upright: "Stick up-right",
+        downleft: "Stick down-left", downright: "Stick down-right",
+    };
+    return names[sector] || sector;
 }

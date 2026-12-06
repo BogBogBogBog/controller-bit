@@ -82,9 +82,14 @@
                             <input type="range" name="controller-deadzone" id="controller-deadzone" min="5" max="50" step="1" value="30">
                         </label>
 
-                        <h3 class="settings-section-title">Button remapping</h3>
+                        <h3 class="settings-section-title">Button mapping</h3>
+                        <p class="remap-hint">Tap Rebind next to a micro:bit button, then press the controller button that should send it.</p>
                         <table class="remap-table" id="remap-table"></table>
                         <button type="button" id="remap-reset" class="remap-reset">Reset to defaults</button>
+
+                        <h3 class="settings-section-title">Stick directions</h3>
+                        <p class="remap-hint">Tap a letter to add or remove it from that stick direction. Diagonals can fire two buttons at once.</p>
+                        <table class="remap-table" id="direction-table"></table>
                     </div>
                 </form>
             </div>

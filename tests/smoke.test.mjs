@@ -107,23 +107,34 @@ test("CONTROL_CODES matches the MES_DPAD protocol constants", () => {
     });
 });
 
-test("bindings: defaults, set/get roundtrip, corrupt storage recovery", () => {
-    // fresh storage
+test("bindings v2: defaults, 1:1 rebind, reverse lookup, corrupt storage recovery", () => {
     globalThis.localStorage.clear();
-    const b1 = bindings.getBindings();
-    assert.equal(b1["btn:0"][0], "A");
-    assert.deepEqual(b1["dir:upleft"], ["A", "C"]);
-    // roundtrip
-    bindings.setBinding("btn:0", ["D"]);
-    assert.deepEqual(bindings.getBinding("btn:0"), ["D"]);
-    // invalid control ids are filtered
-    bindings.setBinding("btn:1", ["A", "NOPE", "4"]);
-    assert.deepEqual(bindings.getBinding("btn:1"), ["A", "4"]);
+    bindings.resetBindings();
+    // defaults: pad button 0 -> micro:bit A
+    assert.equal(bindings.getControlForButton(0), "A");
+    assert.equal(bindings.getButtonForControl("A"), 0);
+    assert.deepEqual(bindings.getDirectionControls("upleft"), ["A", "C"]);
+    // rebind micro:bit A to physical 5: old binding cleared (1:1)
+    bindings.setButtonBinding("A", 5);
+    assert.equal(bindings.getControlForButton(5), "A");
+    assert.equal(bindings.getControlForButton(0), null);
+    assert.equal(bindings.getButtonForControl("A"), 5);
+    // rebind B to physical 5: physical 5 can only send one button (last wins)
+    bindings.setButtonBinding("B", 5);
+    assert.equal(bindings.getControlForButton(5), "B");
+    assert.equal(bindings.getButtonForControl("A"), null);
+    // invalid control ids ignored
+    bindings.setButtonBinding("Z", 3);
+    assert.equal(bindings.getControlForButton(3), "D"); // unchanged default
+    // direction editing
+    bindings.setDirectionControls("up", ["B", "C"]);
+    assert.deepEqual(bindings.getDirectionControls("up"), ["B", "C"]);
+    bindings.setDirectionControls("up", ["B", "NOPE"]);
+    assert.deepEqual(bindings.getDirectionControls("up"), ["B"]);
     // corrupt JSON -> defaults restored (edge 6.10)
-    globalThis.localStorage.setItem("controllerBindings", "{not json");
-    bindings.resetBindings(); // resets module cache too
-    const b2 = bindings.getBindings();
-    assert.deepEqual(b2["btn:0"], ["A"]);
+    globalThis.localStorage.setItem("controllerBindingsV2", "{not json");
+    bindings.resetBindings();
+    assert.equal(bindings.getControlForButton(0), "A");
     globalThis.localStorage.clear();
 });
 
@@ -181,10 +192,12 @@ function makeHarness() {
     return { events, visuals, input };
 }
 
-test("external-input: press/hold/release, stick sectors, diagonals, capture", () => {
+test("external-input v2: press/hold/release, stick sectors, diagonals, capture", () => {
+    globalThis.localStorage.clear();
+    bindings.resetBindings();
     const { events, input } = makeHarness();
 
-    // press btn:0 (bound to A), hold, release -> exactly one DOWN and one UP
+    // press pad button 0 (bound to micro:bit A), hold, release
     input.sample({ physicalDown: { 0: true }, direction: null, axes: { x: 0, y: 0 } });
     input.sample({ physicalDown: { 0: true }, direction: null, axes: { x: 0, y: 0 } });
     input.sample({ physicalDown: { 0: false }, direction: null, axes: { x: 0, y: 0 } });
@@ -210,6 +223,15 @@ test("external-input: press/hold/release, stick sectors, diagonals, capture", ()
         { id: "C", action: "touchend" },
     ]);
 
+    // a re-bound pad button sends the NEW control (the user's mental model)
+    bindings.setButtonBinding("1", 2); // pad X now sends micro:bit 1
+    events.length = 0;
+    input.sample({ physicalDown: { 2: true }, direction: null, axes: { x: 0, y: 0 } });
+    assert.deepEqual(events, [{ id: "1", action: "touchstart" }]);
+    input.sample({ physicalDown: { 2: false }, direction: null, axes: { x: 0, y: 0 } });
+    assert.deepEqual(events[1], { id: "1", action: "touchend" });
+    bindings.resetBindings();
+
     // releaseAll clears held state (edge 6.3)
     events.length = 0;
     input.sample({ physicalDown: { 3: true }, direction: null, axes: { x: 0, y: 0 } });
@@ -225,4 +247,5 @@ test("external-input: press/hold/release, stick sectors, diagonals, capture", ()
     assert.equal(captured, 5);
     assert.deepEqual(events, [], "capture leaked an event");
     assert.equal(input.isCapturing(), false);
+    globalThis.localStorage.clear();
 });

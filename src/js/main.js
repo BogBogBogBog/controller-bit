@@ -1,14 +1,14 @@
 import { uBitBLE, MESEvents } from "./uBit.js";
 import { notif_alert, notif_warn, notif_info, notif_success } from './notification.js';
 import { Gamepad } from './gamepad.js';
-import { CONTROL_CODES, getBinding, setBinding, resetBindings, onChange as onChangeBindings,
-         rowLabel, bindingLabel, BUTTON_ROWS, DIRECTION_ROWS } from './bindings.js';
+import { CONTROL_CODES, CONTROL_IDS, getButtonMap, setButtonBinding, getButtonForControl,
+         getDirectionControls, setDirectionControls, resetBindings, onChange as onChangeBindings,
+         physicalLabel, sectorLabel } from './bindings.js';
 import * as controller from './controller.js';
 import { createExternalInput } from './external-input.js';
 
 /* aliases used by the settings UI below */
-const BUTTON_ROWS_SAFE = BUTTON_ROWS;
-const DIRECTION_ROWS_SAFE = DIRECTION_ROWS;
+const DIRECTION_ROWS_SAFE = ["up", "down", "left", "right", "upleft", "upright", "downleft", "downright"];
 
 /* Attempt to install service worker */
 let sw = "service-worker.js";
@@ -317,43 +317,57 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
     e.preventDefault();
 });
 
+/* Remap UI v2 (user-reported redesign): rows are the micro:bit BLE buttons.
+ * Each row: "micro:bit A  <-  Button 0 (pad A / bottom)   [Rebind]".
+ * Rebind = "press the pad button that should send this micro:bit button".
+ * Stick sectors are a second table with per-sector control pickers. */
 {
     const table = document.querySelector(".settings-dialog #remap-table");
     if (table) {
-        const rows = [...BUTTON_ROWS_SAFE, ...DIRECTION_ROWS_SAFE];
+        let capturingRow = null; // controlId currently waiting for a press
+
+        const makeButton = (text) => {
+            /* MUST be type="button": these live inside the settings <form>;
+             * default type is submit = page reload = dialog vanishes. */
+            const b = document.createElement("button");
+            b.type = "button";
+            b.textContent = text;
+            b.classList.add("rebind-button");
+            return b;
+        };
+
         const render = () => {
             table.innerHTML = "";
-            for (const rowKey of rows) {
+            for (const controlId of CONTROL_IDS) {
                 const tr = document.createElement("tr");
 
-                const tdLabel = document.createElement("td");
-                tdLabel.textContent = rowLabel(rowKey);
-                tr.appendChild(tdLabel);
+                const tdControl = document.createElement("td");
+                tdControl.textContent = `micro:bit ${controlId}`;
+                tr.appendChild(tdControl);
 
-                const tdBinding = document.createElement("td");
-                tdBinding.textContent = bindingLabel(getBinding(rowKey));
-                tr.appendChild(tdBinding);
+                const tdPhysical = document.createElement("td");
+                const physical = getButtonForControl(controlId);
+                tdPhysical.textContent = physical === null
+                    ? "(unbound)"
+                    : physicalLabel(physical);
+                if (capturingRow === controlId) {
+                    tdPhysical.textContent = "press a pad button…";
+                    tdPhysical.classList.add("capturing");
+                } else {
+                    tdPhysical.classList.remove("capturing");
+                }
+                tr.appendChild(tdPhysical);
 
                 const tdAction = document.createElement("td");
-                const btn = document.createElement("button");
-                /* MUST be type="button": this <button> lives inside the
-                 * settings <form>; the default type is "submit", so tapping
-                 * Rebind submitted the form = page reload = settings dialog
-                 * vanishes (user-reported bug). */
-                btn.type = "button";
-                btn.textContent = "Rebind";
-                btn.classList.add("rebind-button");
+                const btn = makeButton("Rebind");
                 btn.addEventListener("click", () => {
-                    if (externalInput.isCapturing()) { externalInput.exitCapture(); }
-                    tdBinding.textContent = "press a button…";
-                    tdBinding.classList.add("capturing");
+                    capturingRow = controlId;
                     externalInput.beginCapture(idx => {
-                        /* store the physical index on the row ("btn:<idx>");
-                         * controller.js resolves it back via swappedIndex. */
-                        setBinding(rowKey, [String(idx)]);
-                        tdBinding.classList.remove("capturing");
+                        setButtonBinding(controlId, idx);
+                        capturingRow = null;
                         render();
                     });
+                    render();
                 });
                 tdAction.appendChild(btn);
                 tr.appendChild(tdAction);
@@ -362,26 +376,62 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
             }
         };
         render();
-        onChangeBindings(render);
+        onChangeBindings(() => render());
 
         const resetBtn = document.querySelector(".settings-dialog #remap-reset");
         if (resetBtn) {
             resetBtn.addEventListener("click", () => {
                 resetBindings();
                 externalInput.releaseAll();
+                capturingRow = null;
                 render();
             });
         }
     }
 }
 
-/* Controller button index -> the logical name we store in bindings rows.
- * Bindings rows for buttons are "btn:<index>", so the remap table stores
- * the physical index, not a control id. (bindings.js setBinding validates.) */
-function physicalToLogicalName(idx) {
-    return String(idx);
-}
+/* Stick direction remapping: each sector lists the micro:bit buttons it
+ * fires; toggling a chip on/off edits the sector's set (diagonals default
+ * to two buttons - PLAN 2.20). */
+{
+    const dirTable = document.querySelector(".settings-dialog #direction-table");
+    if (dirTable) {
+        const render = () => {
+            dirTable.innerHTML = "";
+            for (const sector of DIRECTION_ROWS_SAFE) {
+                const tr = document.createElement("tr");
 
-/* Direction rows cannot be rebound to buttons by press-capture (they're
- * sectors, not physical buttons) - they keep their default sets; the table
- * still shows them and Reset restores them. */
+                const tdLabel = document.createElement("td");
+                tdLabel.textContent = sectorLabel(sector);
+                tr.appendChild(tdLabel);
+
+                const tdChips = document.createElement("td");
+                const active = getDirectionControls(sector);
+                for (const controlId of CONTROL_IDS) {
+                    const chip = document.createElement("button");
+                    chip.type = "button";
+                    chip.textContent = controlId;
+                    chip.classList.add("dir-chip");
+                    if (active.includes(controlId)) { chip.classList.add("on"); }
+                    chip.addEventListener("click", () => {
+                        const cur = getDirectionControls(sector);
+                        if (cur.includes(controlId)) {
+                            // keep at least one control per sector
+                            if (cur.length > 1) {
+                                setDirectionControls(sector, cur.filter(c => c !== controlId));
+                            }
+                        } else {
+                            setDirectionControls(sector, [...cur, controlId]);
+                        }
+                    });
+                    tdChips.appendChild(chip);
+                }
+                tr.appendChild(tdChips);
+
+                dirTable.appendChild(tr);
+            }
+        };
+        render();
+        onChangeBindings(render);
+    }
+}
