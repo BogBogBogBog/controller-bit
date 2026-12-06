@@ -4781,8 +4781,8 @@ button:active {
   border: 1px solid var(--hairline);
   color: var(--fg-z1);
   border-radius: 10px;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   top: 8px;
   right: max(env(safe-area-inset-right, 12px), 12px);
   font-size: 1.2em;
@@ -5087,7 +5087,7 @@ body.disconnected-help:not(.connected) .helper-card {
   position: absolute;
   background-color: var(--bg-glass);
   color: var(--fg-z2);
-  top: 100%;
+  top: 0;
   left: 0;
   right: 0;
   bottom: 44px;
@@ -5096,7 +5096,8 @@ body.disconnected-help:not(.connected) .helper-card {
   display: flex;
   flex-direction: column;
   opacity: 0;
-  transform: translateY(24px);
+  /* hidden state: parked below the viewport; transform-only (W10) */
+  transform: translateY(calc(100% + 44px));
   pointer-events: none;
   border-radius: 20px 20px 0 0;
   border: 1px solid var(--hairline);
