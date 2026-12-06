@@ -384,7 +384,7 @@ function applyCustom(layoutId, rows, custom) {
   const out = [];
   for (const row of rows) {
     const o = over[row.id];
-    if (o && o.removed) {
+    if (o && (o.removed || typeof o.scale === "number" && o.scale < 0.05)) {
       continue;
     }
     if (!o) {
@@ -394,7 +394,7 @@ function applyCustom(layoutId, rows, custom) {
     out.push(Object.assign({}, row, {
       x: typeof o.x === "number" ? o.x : row.x,
       y: typeof o.y === "number" ? o.y : row.y,
-      scale: typeof o.scale === "number" ? o.scale : row.scale
+      scale: typeof o.scale === "number" && o.scale >= 0.05 ? o.scale : row.scale
     }));
   }
   for (const [key, o] of Object.entries(over)) {
@@ -410,7 +410,7 @@ function applyCustom(layoutId, rows, custom) {
       y: typeof o.y === "number" ? o.y : 0,
       alignX: "center",
       alignY: "center",
-      scale: typeof o.scale === "number" ? o.scale : 1,
+      scale: typeof o.scale === "number" && o.scale >= 0.05 ? o.scale : 1,
       shape: o.add === "joystick" ? void 0 : "round",
       keyboardButton: o.add === "joystick" ? void 0 : control
     });
@@ -469,13 +469,18 @@ var CanvasStage = class {
     console.debug("Created canvas", this.canvas);
     this._activeCount = 0;
     const loop = () => {
-      if (document.hidden) {
-        this._frameTimer = setTimeout(loop, 500);
-        return;
+      try {
+        if (document.hidden) {
+          this._frameTimer = setTimeout(loop, 500);
+          return;
+        }
+        const busy = this._activeCount > 0 || this._knobsMoving();
+        this.drawElements();
+        this._frameTimer = setTimeout(loop, busy ? 10 : 250);
+      } catch (e) {
+        console.error("repaint loop error:", e);
+        this._frameTimer = setTimeout(loop, 250);
       }
-      const busy = this._activeCount > 0 || this._knobsMoving();
-      this.drawElements();
-      this._frameTimer = setTimeout(loop, busy ? 10 : 250);
     };
     this._frameTimer = setTimeout(loop, 10);
   }
@@ -537,14 +542,24 @@ var CanvasStage = class {
       }
     }
   }
-  /* Redraws all elements of the stage on the screen. */
+  /* Redraws all elements of the stage on the screen.
+   * Per-element try/catch: one broken element must never blank the whole
+   * gamepad or kill the repaint chain (the v2.0.5 lesson). */
   drawElements() {
     this.#ctx.clearRect(0, 0, this.#width * this.#dpi, this.#height * this.#dpi);
     for (let i2 = 0; i2 < this.#elements.length; i2++) {
-      this.#elements[i2].draw(this.#ctx);
+      try {
+        this.#elements[i2].draw(this.#ctx);
+      } catch (e) {
+        console.error("control draw failed:", this.#elements[i2].id, e);
+      }
     }
     if (this.showTouches) {
-      this.drawTouches();
+      try {
+        this.drawTouches();
+      } catch (e) {
+        console.error("touch debug draw failed:", e);
+      }
     }
   }
   /* Draws all touches on the screen, used to debug.
