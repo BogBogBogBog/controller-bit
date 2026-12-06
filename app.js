@@ -2330,7 +2330,10 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
   const resetBtn = document.getElementById("editor-reset");
   const doneBtn = document.getElementById("editor-done");
   let selectedId = null;
-  editBtn.addEventListener("click", () => setEditing(true));
+  editBtn.addEventListener("click", () => {
+    document.querySelector(".settings-dialog").classList.remove("shown");
+    setEditing(true);
+  });
   doneBtn.addEventListener("click", () => setEditing(false));
   removeBtn.addEventListener("click", () => {
     if (!selectedId) {

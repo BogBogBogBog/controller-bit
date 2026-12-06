@@ -5084,6 +5084,9 @@ body.disconnected-help:not(.connected) .helper-card {
 }
 .settings-dialog {
   position: absolute;
+  /* Must sit above the canvas (z-index 0, later in DOM) and the status
+   * line (20) - without this the gamepad paints over the open dialog. */
+  z-index: 50;
   background-color: var(--bg-glass);
   color: var(--fg-z2);
   top: 0;
