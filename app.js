@@ -991,130 +991,146 @@ var CONTROL_CODES = {
   "4": { down: 15, up: 16 }
 };
 var CONTROL_IDS = Object.keys(CONTROL_CODES);
-var DEFAULT_BINDINGS = {
-  "btn:0": ["A"],
-  // standard mapping: 0=A(bottom), 1=B(right),
-  "btn:1": ["B"],
-  // 2=X(left), 3=Y(top), 4=LB, 5=RB, 6=LT, 7=RT
-  "btn:2": ["C"],
-  "btn:3": ["D"],
-  "btn:4": ["1"],
-  "btn:5": ["2"],
-  "btn:6": ["3"],
-  "btn:7": ["4"],
-  "dir:up": ["A"],
-  "dir:down": ["B"],
-  "dir:left": ["C"],
-  "dir:right": ["D"],
-  "dir:upleft": ["A", "C"],
-  "dir:upright": ["A", "D"],
-  "dir:downleft": ["B", "C"],
-  "dir:downright": ["B", "D"]
+var DEFAULT_BUTTON_MAP = {
+  "0": "A",
+  // pad A (bottom)      -> micro:bit A
+  "1": "B",
+  // pad B (right)       -> micro:bit B
+  "2": "C",
+  // pad X (left)        -> micro:bit C
+  "3": "D",
+  // pad Y (top)         -> micro:bit D
+  "4": "1",
+  // pad LB              -> micro:bit 1
+  "5": "2",
+  // pad RB              -> micro:bit 2
+  "6": "3",
+  // pad LT              -> micro:bit 3
+  "7": "4"
+  // pad RT              -> micro:bit 4
 };
-var DIRECTION_ROWS = [
-  "dir:up",
-  "dir:down",
-  "dir:left",
-  "dir:right",
-  "dir:upleft",
-  "dir:upright",
-  "dir:downleft",
-  "dir:downright"
-];
-var BUTTON_ROWS = [
-  "btn:0",
-  "btn:1",
-  "btn:2",
-  "btn:3",
-  "btn:4",
-  "btn:5",
-  "btn:6",
-  "btn:7"
-];
-var STORAGE_KEY = "controllerBindings";
-var bindings = null;
+var DEFAULT_DIRECTION_MAP = {
+  "up": ["A"],
+  "down": ["B"],
+  "left": ["C"],
+  "right": ["D"],
+  "upleft": ["A", "C"],
+  "upright": ["A", "D"],
+  "downleft": ["B", "C"],
+  "downright": ["B", "D"]
+};
+var DIRECTION_ROWS = Object.keys(DEFAULT_DIRECTION_MAP);
+var STORAGE_KEY = "controllerBindingsV2";
+var state = null;
 var listeners = [];
 function load() {
-  if (bindings) {
-    return bindings;
+  if (state) {
+    return state;
   }
   try {
     const raw = typeof localStorage !== "undefined" ? localStorage.getItem(STORAGE_KEY) : null;
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === "object") {
-        bindings = Object.assign({}, DEFAULT_BINDINGS, parsed);
-        return bindings;
+      if (parsed && typeof parsed === "object" && parsed.buttons && typeof parsed.buttons === "object" && parsed.directions && typeof parsed.directions === "object") {
+        state = {
+          buttons: Object.assign({}, DEFAULT_BUTTON_MAP, parsed.buttons),
+          directions: Object.assign({}, DEFAULT_DIRECTION_MAP, parsed.directions)
+        };
+        return state;
       }
     }
   } catch (e) {
   }
-  bindings = Object.assign({}, DEFAULT_BINDINGS);
-  return bindings;
+  state = {
+    buttons: Object.assign({}, DEFAULT_BUTTON_MAP),
+    directions: Object.assign({}, DEFAULT_DIRECTION_MAP)
+  };
+  return state;
 }
 function save() {
   try {
     if (typeof localStorage !== "undefined") {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(bindings));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     }
   } catch (e) {
   }
 }
-function getBindings() {
-  return Object.assign({}, load());
-}
-function getBinding(rowKey) {
-  return (load()[rowKey] || []).slice();
-}
-function setBinding(rowKey, controlIds) {
-  const valid = controlIds.filter((id) => CONTROL_CODES.hasOwnProperty(id));
-  load()[rowKey] = valid;
-  save();
+function changed() {
   for (const cb of listeners) {
-    cb(rowKey, valid);
+    cb();
   }
+}
+function getControlForButton(physicalIdx) {
+  return load().buttons[String(physicalIdx)] || null;
+}
+function getButtonForControl(controlId) {
+  const { buttons } = load();
+  for (const [idxStr, ctrl] of Object.entries(buttons)) {
+    if (ctrl === controlId) {
+      return Number(idxStr);
+    }
+  }
+  return null;
+}
+function setButtonBinding(controlId, physicalIdx) {
+  if (!CONTROL_CODES.hasOwnProperty(controlId)) {
+    return;
+  }
+  const { buttons } = load();
+  for (const [idxStr, ctrl] of Object.entries(buttons)) {
+    if (ctrl === controlId && Number(idxStr) !== physicalIdx) {
+      delete buttons[idxStr];
+    }
+  }
+  buttons[String(physicalIdx)] = controlId;
+  save();
+  changed();
+}
+function getDirectionControls(sector) {
+  return (load().directions[sector] || []).slice();
+}
+function setDirectionControls(sector, controlIds) {
+  const valid = controlIds.filter((id) => CONTROL_CODES.hasOwnProperty(id));
+  load().directions[sector] = valid;
+  save();
+  changed();
 }
 function resetBindings() {
-  bindings = Object.assign({}, DEFAULT_BINDINGS);
+  state = {
+    buttons: Object.assign({}, DEFAULT_BUTTON_MAP),
+    directions: Object.assign({}, DEFAULT_DIRECTION_MAP)
+  };
   save();
-  for (const cb of listeners) {
-    cb("*", null);
-  }
+  changed();
 }
 function onChange(cb) {
   listeners.push(cb);
 }
-function rowLabel(rowKey) {
-  if (rowKey.startsWith("btn:")) {
-    const names = {
-      0: "Button 0 (A / bottom)",
-      1: "Button 1 (B / right)",
-      2: "Button 2 (X / left)",
-      3: "Button 3 (Y / top)",
-      4: "Button 4 (LB)",
-      5: "Button 5 (RB)",
-      6: "Button 6 (LT)",
-      7: "Button 7 (RT)"
-    };
-    return names[rowKey.slice(4)] || `Button ${rowKey.slice(4)}`;
-  }
-  if (rowKey.startsWith("dir:")) {
-    const names = {
-      up: "Stick up",
-      down: "Stick down",
-      left: "Stick left",
-      right: "Stick right",
-      upleft: "Stick up-left",
-      upright: "Stick up-right",
-      downleft: "Stick down-left",
-      downright: "Stick down-right"
-    };
-    return names[rowKey.slice(4)] || rowKey;
-  }
-  return rowKey;
+function physicalLabel(physicalIdx) {
+  const names = {
+    0: "Button 0 (pad A / bottom)",
+    1: "Button 1 (pad B / right)",
+    2: "Button 2 (pad X / left)",
+    3: "Button 3 (pad Y / top)",
+    4: "Button 4 (LB)",
+    5: "Button 5 (RB)",
+    6: "Button 6 (LT)",
+    7: "Button 7 (RT)"
+  };
+  return names[physicalIdx] || `Button ${physicalIdx}`;
 }
-function bindingLabel(controlIds) {
-  return (controlIds || []).join(" + ") || "\u2014";
+function sectorLabel(sector) {
+  const names = {
+    up: "Stick up",
+    down: "Stick down",
+    left: "Stick left",
+    right: "Stick right",
+    upleft: "Stick up-left",
+    upright: "Stick up-right",
+    downleft: "Stick down-left",
+    downright: "Stick down-right"
+  };
+  return names[sector] || sector;
 }
 
 // src/js/controller.js
@@ -1231,7 +1247,7 @@ function setNintendoSwap(v) {
   } catch (e) {
   }
 }
-var state = {
+var state2 = {
   running: false,
   rafId: null,
   activeIndex: null,
@@ -1251,59 +1267,59 @@ var state = {
   // callback(connectedList) on connect/disconnect
 };
 function activeGamepad() {
-  if (state.activeIndex === null) {
+  if (state2.activeIndex === null) {
     return null;
   }
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-  return pads[state.activeIndex] || null;
+  return pads[state2.activeIndex] || null;
 }
 function connectedList() {
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   const out = [];
   for (const p of pads) {
     if (p) {
-      out.push({ index: p.index, id: p.id, active: p.index === state.activeIndex });
+      out.push({ index: p.index, id: p.id, active: p.index === state2.activeIndex });
     }
   }
   return out;
 }
 function onGamepadsChanged(cb) {
-  state.onGamepadsChanged = cb;
+  state2.onGamepadsChanged = cb;
 }
 function chooseActive() {
-  if (state.activeIndex !== null) {
+  if (state2.activeIndex !== null) {
     return;
   }
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   for (const p of pads) {
     if (p) {
-      state.activeIndex = p.index;
+      state2.activeIndex = p.index;
       break;
     }
   }
-  if (state.activeIndex !== null && state.onGamepadsChanged) {
-    state.onGamepadsChanged(connectedList());
+  if (state2.activeIndex !== null && state2.onGamepadsChanged) {
+    state2.onGamepadsChanged(connectedList());
   }
 }
 function handleConnect(e) {
-  state.gamepads[e.gamepad.index] = { id: e.gamepad.id, connected: true };
+  state2.gamepads[e.gamepad.index] = { id: e.gamepad.id, connected: true };
   chooseActive();
-  if (state.onGamepadsChanged) {
-    state.onGamepadsChanged(connectedList());
+  if (state2.onGamepadsChanged) {
+    state2.onGamepadsChanged(connectedList());
   }
 }
 function handleDisconnect(e) {
-  delete state.gamepads[e.gamepad.index];
-  if (e.gamepad.index === state.activeIndex) {
-    state.activeIndex = null;
-    state.lastDirection = null;
-    state.pendingDirection = null;
-    state.pendingCount = 0;
-    state.lastButtons = {};
+  delete state2.gamepads[e.gamepad.index];
+  if (e.gamepad.index === state2.activeIndex) {
+    state2.activeIndex = null;
+    state2.lastDirection = null;
+    state2.pendingDirection = null;
+    state2.pendingCount = 0;
+    state2.lastButtons = {};
     chooseActive();
   }
-  if (state.onGamepadsChanged) {
-    state.onGamepadsChanged(connectedList());
+  if (state2.onGamepadsChanged) {
+    state2.onGamepadsChanged(connectedList());
   }
 }
 function rumble(durationMs = 5, strength = 0.5) {
@@ -1321,7 +1337,7 @@ function rumble(durationMs = 5, strength = 0.5) {
   }
 }
 function poll() {
-  if (!state.running) {
+  if (!state2.running) {
     return;
   }
   const pad = activeGamepad();
@@ -1332,7 +1348,7 @@ function poll() {
     for (let i2 = 0; i2 < pad.buttons.length; i2++) {
       const isDown = pad.buttons[i2] && (pad.buttons[i2].pressed || pad.buttons[i2].value > 0.5);
       const logical = swappedIndex(i2, nintendo);
-      state.lastButtons[logical] = isDown || state.lastButtons[logical] || false;
+      state2.lastButtons[logical] = isDown || state2.lastButtons[logical] || false;
       if (isDown) {
         pressed.push(logical);
       }
@@ -1344,51 +1360,51 @@ function poll() {
     const ax = pad.axes && pad.axes.length > 1 ? pad.axes[0] : 0;
     const ay = pad.axes && pad.axes.length > 1 ? pad.axes[1] : 0;
     const dir = directionOf(ax, ay, dz);
-    if (dir !== state.lastDirection) {
-      if (dir === state.pendingDirection) {
-        state.pendingCount++;
+    if (dir !== state2.lastDirection) {
+      if (dir === state2.pendingDirection) {
+        state2.pendingCount++;
       } else {
-        state.pendingDirection = dir;
-        state.pendingCount = 1;
+        state2.pendingDirection = dir;
+        state2.pendingCount = 1;
       }
-      if (state.pendingCount >= 2 || dir === null) {
-        state.lastDirection = dir;
-        state.pendingDirection = null;
-        state.pendingCount = 0;
+      if (state2.pendingCount >= 2 || dir === null) {
+        state2.lastDirection = dir;
+        state2.pendingDirection = null;
+        state2.pendingCount = 0;
       }
     } else {
-      state.pendingDirection = null;
-      state.pendingCount = 0;
+      state2.pendingDirection = null;
+      state2.pendingCount = 0;
     }
-    if (state.onSample) {
-      state.onSample({
+    if (state2.onSample) {
+      state2.onSample({
         pad,
         deadzone: dz,
         physicalDown,
         pressedLogical: pressed,
-        direction: state.lastDirection,
+        direction: state2.lastDirection,
         rawDirection: dir,
         axes: { x: ax, y: ay }
       });
     }
   }
-  state.rafId = requestAnimationFrame(poll);
+  state2.rafId = requestAnimationFrame(poll);
 }
 function start(onSample) {
   if (typeof navigator === "undefined" || !navigator.getGamepads) {
     console.warn("Gamepad API not supported; external controllers disabled.");
     return false;
   }
-  state.onSample = onSample;
-  if (!state.running) {
-    state.running = true;
+  state2.onSample = onSample;
+  if (!state2.running) {
+    state2.running = true;
     addEventListener("gamepadconnected", handleConnect);
     addEventListener("gamepaddisconnected", handleDisconnect);
     chooseActive();
-    state.rafId = requestAnimationFrame(poll);
+    state2.rafId = requestAnimationFrame(poll);
   }
-  if (state.onGamepadsChanged) {
-    state.onGamepadsChanged(connectedList());
+  if (state2.onGamepadsChanged) {
+    state2.onGamepadsChanged(connectedList());
   }
   return true;
 }
@@ -1420,25 +1436,13 @@ function createExternalInput({ emit, setVisual, setStick }) {
       setVisual(controlId, action === "touchstart");
     }
   }
-  function applyBindingSet(controlIds, action) {
-    for (const id of controlIds) {
-      fire(id, action);
-    }
-  }
-  function sectorControls(sector) {
-    if (!sector) {
-      return [];
-    }
-    return getBindings()[`dir:${sector}`] || [];
-  }
   function handleButtons(physicalDown) {
-    const bindings2 = getBindings();
-    const physicalIndices = /* @__PURE__ */ new Set([
+    const indices = /* @__PURE__ */ new Set([
       ...Object.keys(lastPhysicalDown),
       ...Object.keys(physicalDown)
     ]);
     if (captureMode && captureCallback) {
-      for (const idx of physicalIndices) {
+      for (const idx of indices) {
         if (physicalDown[idx] && !lastPhysicalDown[idx]) {
           const cb = captureCallback;
           exitCapture();
@@ -1448,48 +1452,27 @@ function createExternalInput({ emit, setVisual, setStick }) {
         }
       }
     }
-    for (const [rowKey, controlIds] of Object.entries(bindings2)) {
-      if (!rowKey.startsWith("btn:")) {
-        continue;
-      }
-      const idx = Number(rowKey.slice(4));
+    for (const idx of indices) {
       const now = !!physicalDown[idx];
       const before = !!lastPhysicalDown[idx];
       if (now === before) {
         continue;
       }
-      if (now) {
-        const allDown = controlIds.length <= 1 || controlIds.every((_, _i) => true) && controlIds.length === 1 || comboFullyDown(bindings2, physicalDown, controlIds);
-        if (allDown) {
-          applyBindingSet(controlIds, "touchstart");
-        }
-      } else {
-        applyBindingSet(controlIds, "touchend");
-      }
-    }
-    lastPhysicalDown = Object.assign({}, physicalDown);
-  }
-  function comboFullyDown(bindings2, physicalDown, controlIds) {
-    for (const [rowKey, ids] of Object.entries(bindings2)) {
-      if (!rowKey.startsWith("btn:")) {
+      const controlId = getControlForButton(Number(idx));
+      if (!controlId) {
         continue;
       }
-      if (ids.some((id) => controlIds.includes(id))) {
-        const idx = Number(rowKey.slice(4));
-        if (!physicalDown[idx]) {
-          return false;
-        }
-      }
+      fire(controlId, now ? "touchstart" : "touchend");
     }
-    return true;
+    lastPhysicalDown = Object.assign({}, physicalDown);
   }
   function handleStick(sample) {
     const newSector = sample.direction;
     if (newSector === currentSector) {
       return;
     }
-    const oldControls = sectorControls(currentSector);
-    const newControls = sectorControls(newSector);
+    const oldControls = getDirectionControls(currentSector);
+    const newControls = getDirectionControls(newSector);
     for (const id of oldControls) {
       if (!newControls.includes(id)) {
         fire(id, "touchend");
@@ -1510,9 +1493,7 @@ function createExternalInput({ emit, setVisual, setStick }) {
     captureCallback = null;
   }
   return {
-    /**
-     * Feed one poll sample from controller.js.
-     */
+    /** Feed one poll sample from controller.js. */
     sample(s) {
       if (!s) {
         return;
@@ -1520,25 +1501,20 @@ function createExternalInput({ emit, setVisual, setStick }) {
       handleButtons(s.physicalDown || {});
       handleStick(s);
     },
-    /**
-     * Force-release everything the controller holds (edge 6.3).
-     */
+    /** Force-release everything the controller holds (edge 6.3). */
     releaseAll() {
       for (const id of [...held]) {
         fire(id, "touchend");
       }
       if (currentSector) {
-        for (const id of sectorControls(currentSector)) {
+        for (const id of getDirectionControls(currentSector)) {
           fire(id, "touchend");
         }
         currentSector = null;
       }
       lastPhysicalDown = {};
     },
-    /**
-     * Capture mode: the next newly-pressed physical button calls cb(index)
-     * instead of driving the game (edge 6.5).
-     */
+    /** Capture mode: next newly-pressed physical button calls cb(index). */
     beginCapture(cb) {
       captureMode = true;
       captureCallback = cb;
@@ -1555,8 +1531,7 @@ function createExternalInput({ emit, setVisual, setStick }) {
 }
 
 // src/js/main.js
-var BUTTON_ROWS_SAFE = BUTTON_ROWS;
-var DIRECTION_ROWS_SAFE = DIRECTION_ROWS;
+var DIRECTION_ROWS_SAFE = ["up", "down", "left", "right", "upleft", "upright", "downleft", "downright"];
 var sw = "service-worker.js";
 if (navigator.serviceWorker) {
   navigator.serviceWorker.register(
@@ -1840,33 +1815,41 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
 {
   const table = document.querySelector(".settings-dialog #remap-table");
   if (table) {
-    const rows = [...BUTTON_ROWS_SAFE, ...DIRECTION_ROWS_SAFE];
+    let capturingRow = null;
+    const makeButton = (text) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = text;
+      b.classList.add("rebind-button");
+      return b;
+    };
     const render = () => {
       table.innerHTML = "";
-      for (const rowKey of rows) {
+      for (const controlId of CONTROL_IDS) {
         const tr = document.createElement("tr");
-        const tdLabel = document.createElement("td");
-        tdLabel.textContent = rowLabel(rowKey);
-        tr.appendChild(tdLabel);
-        const tdBinding = document.createElement("td");
-        tdBinding.textContent = bindingLabel(getBinding(rowKey));
-        tr.appendChild(tdBinding);
+        const tdControl = document.createElement("td");
+        tdControl.textContent = `micro:bit ${controlId}`;
+        tr.appendChild(tdControl);
+        const tdPhysical = document.createElement("td");
+        const physical = getButtonForControl(controlId);
+        tdPhysical.textContent = physical === null ? "(unbound)" : physicalLabel(physical);
+        if (capturingRow === controlId) {
+          tdPhysical.textContent = "press a pad button\u2026";
+          tdPhysical.classList.add("capturing");
+        } else {
+          tdPhysical.classList.remove("capturing");
+        }
+        tr.appendChild(tdPhysical);
         const tdAction = document.createElement("td");
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.textContent = "Rebind";
-        btn.classList.add("rebind-button");
+        const btn = makeButton("Rebind");
         btn.addEventListener("click", () => {
-          if (externalInput.isCapturing()) {
-            externalInput.exitCapture();
-          }
-          tdBinding.textContent = "press a button\u2026";
-          tdBinding.classList.add("capturing");
+          capturingRow = controlId;
           externalInput.beginCapture((idx) => {
-            setBinding(rowKey, [String(idx)]);
-            tdBinding.classList.remove("capturing");
+            setButtonBinding(controlId, idx);
+            capturingRow = null;
             render();
           });
+          render();
         });
         tdAction.appendChild(btn);
         tr.appendChild(tdAction);
@@ -1874,14 +1857,55 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
       }
     };
     render();
-    onChange(render);
+    onChange(() => render());
     const resetBtn = document.querySelector(".settings-dialog #remap-reset");
     if (resetBtn) {
       resetBtn.addEventListener("click", () => {
         resetBindings();
         externalInput.releaseAll();
+        capturingRow = null;
         render();
       });
     }
+  }
+}
+{
+  const dirTable = document.querySelector(".settings-dialog #direction-table");
+  if (dirTable) {
+    const render = () => {
+      dirTable.innerHTML = "";
+      for (const sector of DIRECTION_ROWS_SAFE) {
+        const tr = document.createElement("tr");
+        const tdLabel = document.createElement("td");
+        tdLabel.textContent = sectorLabel(sector);
+        tr.appendChild(tdLabel);
+        const tdChips = document.createElement("td");
+        const active = getDirectionControls(sector);
+        for (const controlId of CONTROL_IDS) {
+          const chip = document.createElement("button");
+          chip.type = "button";
+          chip.textContent = controlId;
+          chip.classList.add("dir-chip");
+          if (active.includes(controlId)) {
+            chip.classList.add("on");
+          }
+          chip.addEventListener("click", () => {
+            const cur = getDirectionControls(sector);
+            if (cur.includes(controlId)) {
+              if (cur.length > 1) {
+                setDirectionControls(sector, cur.filter((c) => c !== controlId));
+              }
+            } else {
+              setDirectionControls(sector, [...cur, controlId]);
+            }
+          });
+          tdChips.appendChild(chip);
+        }
+        tr.appendChild(tdChips);
+        dirTable.appendChild(tr);
+      }
+    };
+    render();
+    onChange(render);
   }
 }

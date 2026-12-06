@@ -5032,6 +5032,11 @@ button:active {
 .settings-dialog .remap-table td.capturing {
   color: #d99b0b;
 }
+.settings-dialog .remap-hint {
+  font-size: 0.75em;
+  color: #9c9c9c;
+  margin: 2px 0 6px 0;
+}
 .settings-dialog .rebind-button, .settings-dialog .remap-reset {
   background-color: #333333;
   color: #b5b5b5;
@@ -5042,6 +5047,20 @@ button:active {
 }
 .settings-dialog .remap-reset {
   margin-top: 8px;
+}
+.settings-dialog .dir-chip {
+  background-color: #333333;
+  color: #9c9c9c;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 3px 8px;
+  margin: 0 3px 3px 0;
+  font-size: 0.9em;
+  cursor: pointer;
+}
+.settings-dialog .dir-chip.on {
+  background-color: #008000;
+  color: #ffffff;
 }
 
 #gamepad-wrapper {
