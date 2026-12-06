@@ -482,7 +482,12 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
         bar.classList.toggle("shown", on);
     }
 
-    editBtn.addEventListener("click", () => setEditing(true));
+    editBtn.addEventListener("click", () => {
+        /* the editor draws on the gamepad canvas, which sits UNDER this
+         * dialog (z-index 50) - close the dialog so the canvas is usable */
+        document.querySelector(".settings-dialog").classList.remove("shown");
+        setEditing(true);
+    });
     doneBtn.addEventListener("click", () => setEditing(false));
 
     removeBtn.addEventListener("click", () => {
