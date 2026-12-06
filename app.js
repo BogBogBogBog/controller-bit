@@ -1834,6 +1834,9 @@ bindToggle(
     });
   }
 }
+document.querySelector(".settings-dialog form").addEventListener("submit", (e) => {
+  e.preventDefault();
+});
 {
   const table = document.querySelector(".settings-dialog #remap-table");
   if (table) {
@@ -1850,6 +1853,7 @@ bindToggle(
         tr.appendChild(tdBinding);
         const tdAction = document.createElement("td");
         const btn = document.createElement("button");
+        btn.type = "button";
         btn.textContent = "Rebind";
         btn.classList.add("rebind-button");
         btn.addEventListener("click", () => {
