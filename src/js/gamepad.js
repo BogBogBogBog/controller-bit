@@ -27,21 +27,22 @@ class CanvasStage {
 
         console.debug("Created canvas", this.canvas);
 
-        /* On-demand repaint (FIX.md #9): 10 ms while a control/knob is
-         * animating (active press or non-centred joystick), otherwise a
-         * lazy 250 ms tick; paused entirely when the page is hidden. */
+        /* On-demand repaint (FIX.md #9, rev 2): the chain ALWAYS reschedules
+         * - v2.0.5 returned early when the page was hidden, which killed the
+         * loop permanently on background-tab loads (blank gamepad). While
+         * hidden it idles at 500 ms; visible it runs fast (10 ms) only while
+         * a control/knob is animating, otherwise 250 ms. */
         this._activeCount = 0;
         const loop = () => {
-            if (document.hidden) { return; }
+            if (document.hidden) {
+                this._frameTimer = setTimeout(loop, 500);
+                return;
+            }
             const busy = this._activeCount > 0 || this._knobsMoving();
             this.drawElements();
-            if (this._frameTimer) { clearTimeout(this._frameTimer); }
             this._frameTimer = setTimeout(loop, busy ? 10 : 250);
         };
         this._frameTimer = setTimeout(loop, 10);
-        document.addEventListener("visibilitychange", () => {
-            if (!document.hidden && !this._frameTimer) { this._frameTimer = setTimeout(loop, 10); }
-        });
     }
 
     /* Any joystick whose knob is not centred? (used to pick the fast tick) */
