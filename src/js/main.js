@@ -17,7 +17,7 @@ const DIRECTION_ROWS_SAFE = ["up", "down", "left", "right", "upleft", "upright",
 let sw = "service-worker.js";
 if (navigator.serviceWorker) {
     navigator.serviceWorker.register(
-        sw, {scope: '/controller-bit/'}
+        sw, {scope: '/controller-bit/', updateViaCache: 'none'}
     ).then(registration => {
         registration.onupdatefound = () => {
             const installingWorker = registration.installing;

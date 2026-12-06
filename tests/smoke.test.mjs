@@ -368,17 +368,17 @@ test("layout editor applyCustom: removes rows and appends added controls", () =>
     globalThis.localStorage.clear();
 });
 
-test("service worker v2: network-first for navigations, skipWaiting/claim, single-cache activate", () => {
+test("service worker v3: everything network-first, offline fallback intact", () => {
     const sw = fs.readFileSync(path.join(DIST, "service-worker.js"), "utf8");
-    assert.ok(sw.includes("mode === 'navigate'"), "navigation network-first missing");
-    assert.ok(sw.includes("skipWaiting"), "skipWaiting missing (stale-SW bug)");
-    assert.ok(sw.includes("clients.claim"), "clients.claim missing");
-    // the old inverted whitelist bug must be gone: activate deletes every
-    // cache that is not CACHE_NAME
-    assert.ok(sw.includes("key !== CACHE_NAME"), "activate must delete non-current caches");
-    assert.ok(!sw.includes("cacheWhitelist"), "old buggy whitelist logic still present");
-    // URLS still concrete
-    assert.ok(!sw.includes("{{"), "unresolved template marker");
+    // no cache-first short-circuit may remain: cache is only the FALLBACK
+    assert.ok(!/caches\.match\(req\)\s*\.then\(function\s*\(cached\)\s*\{\s*if\s*\(cached\)\s*\{\s*return cached;\s*\}\s*return fetch/.test(sw),
+        "cache-first asset path still present");
+    assert.ok(sw.includes("fetch(req).then"), "network-first fetch missing");
+    assert.ok(sw.includes("cache.put(req, copy)"), "runtime cache refresh missing");
+    assert.ok(sw.includes("skipWaiting") && sw.includes("clients.claim"), "takeover missing");
+    assert.ok(sw.includes("key !== CACHE_NAME"), "activate cleanup missing");
+    const main = fs.readFileSync(path.join(ROOT, "src", "js", "main.js"), "utf8");
+    assert.ok(main.includes("updateViaCache: 'none'"), "SW registration must bypass HTTP cache");
 });
 
 /* ------------------------------------- FIX.md fix-verification tests */

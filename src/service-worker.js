@@ -4,47 +4,39 @@ var CACHE_NAME = APP_PREFIX + VERSION
 var URLS = ["{{ CACHE_FILES }}"]  // This will be replaced by the deploy-script
 
 /*
- * Update strategy (fixes the "stale app forever" bug):
- *  - HTML navigations: network-first, cache fallback (updates reach users)
- *  - everything else: cache-first, then network, then cache the response
- *  - skipWaiting + clients.claim: the new service worker takes over
- *    immediately instead of waiting for every tab to close
- *  - activate: delete every cache that is not the current one
+ * Update strategy (v3 - FIX.md follow-up: "still the same" after deploys).
+ *
+ * Everything is NETWORK-FIRST with cache fallback. The previous
+ * cache-first-for-assets rule let a page pair FRESH html with STALE app.js
+ * (the html arrived from network, the js from the previous version's
+ * cache), which is exactly the "my fix never arrives" experience.
+ * Offline still works: the fallback reads the last-good cache, refreshed
+ * in the background on every successful fetch.
  */
 
-// Respond with cached resources
 self.addEventListener('fetch', function (e) {
   var req = e.request;
-  if (req.mode === 'navigate' || (req.method === 'GET' && req.headers.get('accept') && req.headers.get('accept').includes('text/html'))) {
-    // network-first for the app shell so deploys land immediately
-    e.respondWith(
-      fetch(req).then(function (response) {
+  if (req.method !== 'GET') { return; }
+  e.respondWith(
+    fetch(req).then(function (response) {
+      if (response.ok && new URL(req.url).origin === self.location.origin) {
         var copy = response.clone();
         caches.open(CACHE_NAME).then(function (cache) { cache.put(req, copy); });
-        return response;
-      }).catch(function () {
-        return caches.match(req).then(function (cached) {
-          return cached || caches.match('/controller-bit/');
-        });
-      })
-    );
-    return;
-  }
-  e.respondWith(
-    caches.match(req).then(function (cached) {
-      if (cached) { return cached; }
-      return fetch(req).then(function (response) {
-        if (response.ok && new URL(req.url).origin === self.location.origin) {
-          var copy = response.clone();
-          caches.open(CACHE_NAME).then(function (cache) { cache.put(req, copy); });
+      }
+      return response;
+    }).catch(function () {
+      return caches.match(req).then(function (cached) {
+        if (cached) { return cached; }
+        if (req.mode === 'navigate') {
+          return caches.match('/controller-bit/');
         }
-        return response;
+        return Response.error();
       });
     })
-  )
-})
+  );
+});
 
-// Take over as soon as the new service worker is ready
+/* Take over as soon as the new service worker is ready */
 self.addEventListener('install', function (e) {
   e.waitUntil(
     caches.open(CACHE_NAME).then(function (cache) {
