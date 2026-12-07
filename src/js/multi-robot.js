@@ -176,26 +176,43 @@ function renderCard(slot) {
     return card;
 }
 
-/* ------------------------------------------------------------ canvas cells */
+/* ------------------------------------------------------------- grid cells */
 
+/* MULTI-MODE DISPLAY (user: "get rid of the touch layout, it eats half the
+ * screen"). No Gamepad canvas at all - a compact panel per player that shows
+ * the 8 micro:bit buttons and lights up the ones the player's controller is
+ * currently pressing. Touch controls are OFF in this mode, so drawing the
+ * touch layout is pointless. */
 function renderGridCell(slot) {
     const cell = el("div", "robot-grid-cell");
     cell.dataset.slotId = slot.id;
-    const label = el("div", "robot-grid-label", slot.name);
-    cell.appendChild(label);
-    /* display-only gamepad: interactive:false => no touch/mouse/key listeners
-     * (PLAN §4.4, decision 2.5) */
-    const display = new Gamepad(cell, { interactive: false, stageId: `display-${slot.id}` });
-    display.setGamepadLayout(slot.layoutId);
-    slot.display = display;
-    /* a grid cell resizes without a window resize event - observe it so the
-     * canvas fills the max cell height and keeps its aspect on scroll (user
-     * request: "display screen scale on max screen height") */
-    if (typeof ResizeObserver !== "undefined") {
-        const ro = new ResizeObserver(() => display.stage.resize());
-        ro.observe(cell);
-        slot._cellObserver = ro;
+
+    cell.appendChild(el("div", "robot-grid-label", slot.name));
+
+    const pad = el("div", "player-pad");
+    slot.padButtons = {};
+    for (const id of ["A", "B", "C", "D", "1", "2", "3", "4"]) {
+        const b = el("div", "player-pad-btn", id);
+        b.dataset.control = id;
+        pad.appendChild(b);
+        slot.padButtons[id] = b;
     }
+    cell.appendChild(pad);
+
+    const stick = el("div", "player-stick");
+    slot.stickLabel = el("div", "player-stick-label", "stick: —");
+    stick.appendChild(slot.stickLabel);
+    cell.appendChild(stick);
+
+    slot.display = {
+        setElementActive(controlId, isDown) {
+            const b = slot.padButtons && slot.padButtons[controlId];
+            if (b) { b.classList.toggle("down", !!isDown); }
+        },
+        setJoystickAxes() { /* discrete direction shown via stickLabel */ },
+        setGamepadLayout() { /* no canvas in multi mode */ },
+        stage: { canvas: null, resize() {} },
+    };
     return cell;
 }
 
@@ -294,8 +311,9 @@ function renderAll() {
         }
     }
 
-    /* faces and displays hold DOM; rebuild cards, reuse displays by id */
-    const existingDisplays = new Map(allSlots().filter((s) => s.display).map((s) => [s.id, s.display]));
+    /* rebuild everything; the pad panels hold no canvas so a fresh render is
+     * cheap. Every slot gets a cell - connected shows live presses,
+     * disconnected shows greyed (never a blank screen). */
     bar.innerHTML = "";
     grid.innerHTML = "";
 
@@ -303,20 +321,10 @@ function renderAll() {
         const card = renderCard(slot);
         bar.appendChild(card);
 
-        /* EVERY slot gets a grid cell - connected shows live controller
-         * input, disconnected shows a greyed placeholder. Never an empty
-         * screen (user screenshot 2.2.2: disconnected slot = blank page). */
-        let display = existingDisplays.get(slot.id);
-        if (!display) {
-            const cell = renderGridCell(slot);
-            grid.appendChild(cell);
-            if (slot.connected) { wireSlotInput(slot); }
-        } else {
-            slot.display = display;
-            const cell = display.stage.canvas.parentElement;
-            cell.classList.toggle("inert", !slot.connected);
-            grid.appendChild(cell);
-        }
+        const cell = renderGridCell(slot);
+        if (!slot.connected) { cell.classList.add("inert"); }
+        grid.appendChild(cell);
+        if (slot.connected) { wireSlotInput(slot); }
     }
 
     /* Add-robot card (unlimited slots, PLAN 2.2) */
@@ -363,6 +371,10 @@ export function initMultiRobot(singleUbit) {
         const slot = getSlot(slotId);
         if (!slot) { return; }
         if (slot.externalInput) { slot.externalInput.sample(sample); }
+        /* live stick readout on the pad panel */
+        if (slot.stickLabel) {
+            slot.stickLabel.textContent = "stick: " + (sample.direction || "—");
+        }
         if (slot.pressedLine) {
             const downs = Object.entries(sample.physicalDown || {})
                 .filter(([, d]) => d).map(([i]) => {
