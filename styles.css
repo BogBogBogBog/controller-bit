@@ -4683,6 +4683,8 @@ body {
   left: 12px;
   left: max(env(safe-area-inset-left, 12px), 12px);
   z-index: 10;
+  /* readable on purpose: the first debugging question is always
+   * "which build am I actually running?" */
 }
 .app-info h1 {
   font-size: 14px;
@@ -4692,8 +4694,9 @@ body {
 }
 .app-info .version {
   display: block;
-  font-size: 10px;
-  color: var(--fg-base);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
 }
 
 /* Frosted surfaces (W2): blur when supported, solid fallback otherwise. */
@@ -4777,7 +4780,9 @@ button:active {
 
 .settings-button {
   position: absolute;
-  background-color: var(--bg-glass);
+  /* PERF: solid, not frosted. It floats permanently over the repainting
+   * canvas; a backdrop blur there is re-composited every frame. */
+  background-color: var(--bg-z1);
   border: 1px solid var(--hairline);
   color: var(--fg-z1);
   border-radius: 10px;
@@ -4788,12 +4793,6 @@ button:active {
   font-size: 1.2em;
   z-index: 10;
   transition: color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
-}
-@supports (backdrop-filter: blur(12px)) {
-  .settings-button {
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-  }
 }
 .settings-button:active {
   transform: scale(0.95);
@@ -4912,14 +4911,12 @@ body.editing #btn_show_settings {
   margin: 0;
   align-items: center;
   z-index: 20;
-  background-color: var(--bg-glass);
+  /* PERF: no backdrop-filter here. This bar sits permanently above a
+   * canvas that repaints every frame; a blur region forces the compositor
+   * to re-blur the whole strip on each canvas frame (measured jank).
+   * Solid surface reads the same and costs nothing. */
+  background-color: var(--bg-z1);
   border-top: 1px solid var(--hairline);
-}
-@supports (backdrop-filter: blur(12px)) {
-  .statusline {
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-  }
 }
 .statusline i {
   font-size: 14px;
@@ -5102,14 +5099,9 @@ body.disconnected-help:not(.connected) .helper-card {
   flex-direction: column;
   border-radius: 20px 20px 0 0;
   border: 1px solid var(--hairline);
+  /* no backdrop-filter: full-screen modal over a live canvas */
   /* sticky section headers (W8) */
   /* theme selector chips (W1) */
-}
-@supports (backdrop-filter: blur(16px)) {
-  .settings-dialog {
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-  }
 }
 .settings-dialog .header, .settings-dialog .content {
   padding: 12px 16px;
@@ -5171,14 +5163,8 @@ body.disconnected-help:not(.connected) .helper-card {
   font-size: 13px;
   font-weight: 500;
   color: var(--fg-base);
-  background-color: var(--bg-glass);
+  background-color: var(--bg-z2);
   border-bottom: 1px solid var(--hairline);
-}
-@supports (backdrop-filter: blur(16px)) {
-  .settings-dialog .settings-section-title {
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-  }
 }
 .settings-dialog .form-control {
   margin-bottom: 8px;
@@ -5325,6 +5311,13 @@ canvas {
   position: fixed;
   width: 100%;
   height: 100%;
+  /* touch-action none (ROOT CAUSE of "press feels delayed"): without it
+   * the browser holds touchstart while disambiguating scroll/gestures.
+   * The canvas is a gamepad - nothing on it ever scrolls or zooms. */
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 /* portrait: no more blocking wall (W6) — the canvas re-lays out in JS */

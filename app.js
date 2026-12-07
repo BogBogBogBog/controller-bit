@@ -470,57 +470,35 @@ var CanvasStage = class {
     this._activeCount = 0;
     this.onKnobProbe = null;
     this._rafId = null;
-    this._idleTimer = null;
     const frame = () => {
-      this._rafId = null;
+      this._rafId = requestAnimationFrame(frame);
       try {
         if (document.hidden) {
-          this.scheduleIdle();
           return;
         }
-        const busy = this._activeCount > 0 || this.onKnobProbe && this.onKnobProbe();
-        this.drawElements();
-        if (busy) {
-          this.scheduleFrame();
-        } else {
-          this.scheduleIdle();
+        if (document.querySelector(".settings-dialog.shown")) {
+          return;
         }
+        this.drawElements();
       } catch (e) {
         console.error("repaint loop error:", e);
-        this.scheduleIdle();
       }
     };
     this._frame = frame;
-    this.scheduleFrame();
+    this._rafId = requestAnimationFrame(frame);
   }
-  /* Next vsync frame (drawing cadence while anything animates). */
+  /* Kept for callers (external input, modal close): with a continuous
+   * loop there is nothing to schedule - drawing is already running. */
   scheduleFrame() {
-    if (this._rafId !== null) {
-      return;
-    }
-    clearTimeout(this._idleTimer);
-    this._idleTimer = null;
-    this._rafId = requestAnimationFrame(() => this._frame());
   }
-  /* Low-frequency tick when nothing is animating. */
   scheduleIdle() {
-    if (this._idleTimer !== null || this._rafId !== null) {
-      return;
-    }
-    this._idleTimer = setTimeout(() => {
-      this._idleTimer = null;
-      this._frame();
-    }, document.hidden ? 500 : 250);
   }
-  /* Called by TouchElement/external-input state changes: bump the activity
-   * count AND kick an immediate frame so a press paints on the next vsync
-   * instead of waiting out a pending idle timer (up to 250 ms - the
-   * reported "pressed animation doesn't follow the action"). */
+  /* State changed (press/release/knob): with the continuous loop there is
+   * nothing to kick - the next frame is already scheduled and will paint
+   * it. Kept as a no-op so external-input and the modal handlers don't
+   * need to know the loop is unconditional. */
   notifyActivity(delta) {
     this._activeCount = Math.max(0, this._activeCount + delta);
-    if (this._activeCount > 0) {
-      this.scheduleFrame();
-    }
   }
   /* Orientation probe (W6): shared by layout selection. */
   isPortrait() {
@@ -623,17 +601,25 @@ var CanvasStage = class {
     this.#elements.splice(0, this.#elements.length);
   }
 };
+var _paletteCache = null;
+function invalidatePalette() {
+  _paletteCache = null;
+}
 function canvasPalette(ctx) {
-  const host = ctx.canvas.parentElement || document.documentElement;
+  if (_paletteCache) {
+    return _paletteCache;
+  }
+  const host = ctx.canvas && ctx.canvas.parentElement || document.documentElement;
   const cs = getComputedStyle(host);
   const v = (name, fb) => cs.getPropertyValue(name).trim() || fb;
-  return {
+  _paletteCache = {
     idle: v("--idle-fill", "rgba(255,255,255,0.07)"),
     active: v("--press-fill", "rgba(255,255,255,0.14)"),
     idleStroke: v("--hairline", "rgba(255,255,255,0.08)"),
     label: v("--fg-z2", "#e6e9ee"),
     alt: v("--fg-base", "#9aa1ad")
   };
+  return _paletteCache;
 }
 var Element = class {
   gamepad;
@@ -775,14 +761,7 @@ var GamepadButton = class extends TouchElement {
   draw(ctx) {
     this.path = new Path2D();
     const p = canvasPalette(ctx);
-    this.pressAnim = this.pressAnim === void 0 ? 0 : this.pressAnim;
-    const target = this.isActive ? 1 : 0;
-    const step = 0.25;
-    this.pressAnim += (target - this.pressAnim) * step;
-    if (Math.abs(target - this.pressAnim) < 0.01) {
-      this.pressAnim = target;
-    }
-    const press = this.pressAnim;
+    const press = this.isActive ? 1 : 0;
     const r = this.getScaleY(ctx) * 10 * this.scale * (1 - 0.07 * press);
     if (this.shape === "round") {
       this.path.arc(this.getX(ctx), this.getY(ctx), r, 0, 4 * Math.PI, true);
@@ -797,7 +776,7 @@ var GamepadButton = class extends TouchElement {
     }
     ctx.fill(this.path);
     ctx.lineWidth = 1.5;
-    ctx.strokeStyle = press > 0.05 ? p.active : p.idleStroke;
+    ctx.strokeStyle = press ? p.active : p.idleStroke;
     ctx.stroke(this.path);
     ctx.font = `500 ${Math.max(14, Math.floor(r * 0.9))}px 'Kufam', monospace`;
     ctx.textBaseline = "middle";
@@ -947,13 +926,7 @@ var GamepadJoystick = class extends TouchElement {
   draw(ctx) {
     this.cX = this.getX(ctx);
     this.cY = this.getY(ctx);
-    this.pressAnim = this.pressAnim === void 0 ? 0 : this.pressAnim;
-    const target = this.isActive ? 1 : 0;
-    this.pressAnim += (target - this.pressAnim) * 0.25;
-    if (Math.abs(target - this.pressAnim) < 0.01) {
-      this.pressAnim = target;
-    }
-    this.cR = this.getScaleY(ctx) * 25 * this.scale * (1 - 0.05 * this.pressAnim);
+    this.cR = this.getScaleY(ctx) * 25 * this.scale * (this.isActive ? 0.95 : 1);
     const p = canvasPalette(ctx);
     this.path = new Path2D();
     this.path.arc(this.cX, this.cY, this.cR, 0, 4 * Math.PI, true);
@@ -1002,15 +975,11 @@ var Gamepad = class {
     this.addEventListeners();
   }
   /* Any joystick whose knob is not centred? */
-  /* Anything animating? Joystick knobs mid-move OR button press eases
-   * mid-flight (pressAnim in (0,1)) - keeps the rAF cadence until the
-   * ease settles, then the loop drops back to idle. */
+  /* Anything animating? Only joystick knobs mid-move (presses are now
+   * instant - no ease to wait out). */
   _knobsMoving() {
     for (const el of this.registeredElements) {
       if (el instanceof GamepadJoystick && (el.mouseX !== 0 || el.mouseY !== 0)) {
-        return true;
-      }
-      if (el.pressAnim !== void 0 && el.pressAnim > 0 && el.pressAnim < 1) {
         return true;
       }
     }
@@ -1023,7 +992,7 @@ var Gamepad = class {
     }
     ev = ["touchstart", "touchend", "touchcancel", "touchmove"];
     for (var e in ev) {
-      this.stage.canvas.addEventListener(ev[e], (e2) => this.handleTouchEvent(e2), false);
+      this.stage.canvas.addEventListener(ev[e], (e2) => this.handleTouchEvent(e2), { passive: false });
     }
     ev = ["mousedown", "mouseup", "mousemove"];
     for (var e in ev) {
@@ -1241,7 +1210,10 @@ var Gamepad = class {
     return null;
   }
   /* Set the pressed/active visual state of an on-screen control by id.
-   * The redraw loop picks it up (fast cadence while active). */
+   * NOTE: this is a Gamepad method; notifyActivity/scheduleFrame live on
+   * CanvasStage (this.stage). Calling them unqualified threw a TypeError
+   * on every controller press, and poll()'s rAF chain died with it -
+   * that was the "controller pairs but no input" bug. */
   setElementActive(id, isActive) {
     const element = this.#findElement(id);
     if (!element) {
@@ -1249,7 +1221,9 @@ var Gamepad = class {
     }
     if (element.isActive !== isActive) {
       element.isActive = isActive;
-      this.notifyActivity(isActive ? 1 : -1);
+      if (this.stage && this.stage.notifyActivity) {
+        this.stage.notifyActivity(isActive ? 1 : -1);
+      }
     }
   }
   /* Move an on-screen joystick knob by normalized axes (-1..1).
@@ -1268,7 +1242,9 @@ var Gamepad = class {
     const offset = joystickKnobOffset(nx, ny, element.cR);
     element.mouseX = Math.max(-element.cR, Math.min(element.cR, offset.x));
     element.mouseY = Math.max(-element.cR, Math.min(element.cR, offset.y));
-    this.scheduleFrame();
+    if (this.stage && this.stage.scheduleFrame) {
+      this.stage.scheduleFrame();
+    }
   }
   /* Reset any externally-forced visual state (layout switches, etc.). */
   clearExternalState() {
@@ -1683,15 +1659,19 @@ function poll() {
       state2.pendingCount = 0;
     }
     if (state2.onSample) {
-      state2.onSample({
-        pad,
-        deadzone: dz,
-        physicalDown,
-        pressedLogical: pressed,
-        direction: state2.lastDirection,
-        rawDirection: dir,
-        axes: { x: ax, y: ay }
-      });
+      try {
+        state2.onSample({
+          pad,
+          deadzone: dz,
+          physicalDown,
+          pressedLogical: pressed,
+          direction: state2.lastDirection,
+          rawDirection: dir,
+          axes: { x: ax, y: ay }
+        });
+      } catch (e) {
+        console.error("controller sample handler failed:", e);
+      }
     }
   }
   state2.rafId = requestAnimationFrame(poll);
@@ -1980,6 +1960,7 @@ function initShell(deps) {
   const media = matchMedia("(prefers-color-scheme: dark)");
   const applyTheme = () => {
     document2.documentElement.setAttribute("data-theme", effectiveTheme(getThemeMode(), media.matches));
+    document2.dispatchEvent(new CustomEvent("controller-bit:theme"));
   };
   applyTheme();
   try {
@@ -2036,6 +2017,10 @@ function initShell(deps) {
 
 // src/js/main.js
 var DIRECTION_ROWS_SAFE = ["up", "down", "left", "right", "upleft", "upright", "downleft", "downright"];
+var _a;
+var BUILD_VERSION = ((_a = document.querySelector(".app-info .version")) == null ? void 0 : _a.textContent.trim()) || "unknown";
+console.log(`%c controller-bit ${BUILD_VERSION} `, "background:#60a5fa;color:#0b1220;font-weight:bold;border-radius:4px");
+document.documentElement.dataset.build = BUILD_VERSION;
 var sw = "service-worker.js";
 if (navigator.serviceWorker) {
   navigator.serviceWorker.register(
@@ -2063,6 +2048,10 @@ if (navigator.serviceWorker) {
     console.error("Error during service worker registration:", error);
   });
 }
+document.addEventListener("controller-bit:theme", () => {
+  invalidatePalette();
+  gamepad.stage.scheduleFrame();
+});
 if (!navigator.bluetooth) {
   console.error("You do not have a bluetooth enabled browser, you need to have a bluetooth enabled browser...");
   notif_alert("Your browser does not seem to support bluetooth. On iPhone, open this page in the Bluefy browser. Otherwise try Chrome or Edge.");
@@ -2153,6 +2142,7 @@ document.querySelector("#btn_show_settings").addEventListener("click", () => {
 });
 document.querySelector("#btn_hide_settings").addEventListener("click", () => {
   document.querySelector(".settings-dialog").classList.remove("shown");
+  gamepad.stage.scheduleFrame();
 });
 document.querySelector("#btn_disconnect").addEventListener("click", () => {
   ubit.disconnect();
