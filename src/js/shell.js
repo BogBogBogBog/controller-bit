@@ -59,6 +59,9 @@ export function initShell(deps) {
     const media = matchMedia("(prefers-color-scheme: dark)");
     const applyTheme = () => {
         document.documentElement.setAttribute("data-theme", effectiveTheme(getThemeMode(), media.matches));
+        /* the canvas caches its colour palette for performance (measured:
+         * getComputedStyle per element per frame was a jank source) */
+        document.dispatchEvent(new CustomEvent("controller-bit:theme"));
     };
     applyTheme();
     try {

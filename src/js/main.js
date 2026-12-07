@@ -1,6 +1,6 @@
 import { uBitBLE, MESEvents } from "./uBit.js";
 import { notif_alert, notif_warn, notif_info, notif_success } from './notification.js';
-import { Gamepad } from './gamepad.js';
+import { Gamepad, invalidatePalette } from './gamepad.js';
 import { CONTROL_CODES, CONTROL_IDS, getButtonMap, setButtonBinding, getButtonForControl,
          getDirectionControls, setDirectionControls, resetBindings, onChange as onChangeBindings,
          physicalLabel, sectorLabel } from './bindings.js';
@@ -44,6 +44,12 @@ if (navigator.serviceWorker) {
         console.error("Error during service worker registration:", error);
     });
 }
+
+/* Theme changed -> drop the cached canvas palette and repaint immediately. */
+document.addEventListener("controller-bit:theme", () => {
+    invalidatePalette();
+    gamepad.stage.scheduleFrame();
+});
 
 /* Show a warning if bluetooth is unavailable in the browser. */
 if (!navigator.bluetooth) {
@@ -148,6 +154,8 @@ document.querySelector("#btn_show_settings").addEventListener("click", () => {
 });
 document.querySelector("#btn_hide_settings").addEventListener("click", () => {
     document.querySelector(".settings-dialog").classList.remove("shown");
+    /* repaint paused while the modal covered the canvas - kick it back */
+    gamepad.stage.scheduleFrame();
 });
 
 /* Setup actions for bluetooth connect/disconnect buttons */

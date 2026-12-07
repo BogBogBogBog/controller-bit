@@ -99,7 +99,9 @@ button:active {
 
 .settings-button {
     position: absolute;
-    background-color: var(--bg-glass);
+    /* PERF: solid, not frosted. It floats permanently over the repainting
+     * canvas; a backdrop blur there is re-composited every frame. */
+    background-color: var(--bg-z1);
     border: 1px solid var(--hairline);
     color: var(--fg-z1);
     border-radius: 10px;
@@ -111,10 +113,6 @@ button:active {
     z-index: 10;
     transition: color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
 
-    @supports (backdrop-filter: blur(12px)) {
-        backdrop-filter: blur(12px);
-        -webkit-backdrop-filter: blur(12px);
-    }
     &:active { transform: scale(0.95); }
 }
 

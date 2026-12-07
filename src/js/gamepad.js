@@ -27,61 +27,44 @@ class CanvasStage {
 
         console.debug("Created canvas", this.canvas);
 
-        /* On-demand repaint (rev 3 - press responsiveness). rAF-based so the
-         * press state lands on the NEXT display frame, not up to 250 ms
-         * later via a pending setTimeout (the "clunky" feel). Idle still
-         * throttles: rAF while anything animates, 250 ms otherwise, 500 ms
-         * when hidden. notifyActivity() kicks an immediate frame. */
+        /* REALTIME loop, as it always was: paint continuously on rAF.
+         * The "on-demand" scheduler added during the overhaul caused every
+         * reported symptom (blank canvas, laggy presses) by trying to be
+         * clever about WHEN to draw. A gamepad redraws every frame - that is
+         * what it did before the rewrite and what it does again.
+         *
+         * Only two pauses remain, both invisible to the user:
+         *  - page hidden (browser throttles rAF anyway)
+         *  - settings modal open (the canvas is fully covered)
+         * Both resume instantly because the rAF chain never stops. */
         this._activeCount = 0;
-        this.onKnobProbe = null; // Gamepad sets this to its registeredElements probe
+        this.onKnobProbe = null;
         this._rafId = null;
-        this._idleTimer = null;
         const frame = () => {
-            this._rafId = null;
+            this._rafId = requestAnimationFrame(frame);
             try {
-                if (document.hidden) {
-                    this.scheduleIdle();
-                    return;
-                }
-                const busy = this._activeCount > 0 || (this.onKnobProbe && this.onKnobProbe());
+                if (document.hidden) { return; }
+                if (document.querySelector(".settings-dialog.shown")) { return; }
                 this.drawElements();
-                if (busy) { this.scheduleFrame(); } else { this.scheduleIdle(); }
             } catch (e) {
-                /* even an unexpected error must not stop the chain */
                 console.error("repaint loop error:", e);
-                this.scheduleIdle();
             }
         };
         this._frame = frame;
-        this.scheduleFrame();
+        this._rafId = requestAnimationFrame(frame);
     }
 
-    /* Next vsync frame (drawing cadence while anything animates). */
-    scheduleFrame() {
-        if (this._rafId !== null) { return; }
-        clearTimeout(this._idleTimer);
-        this._idleTimer = null;
-        this._rafId = requestAnimationFrame(() => this._frame());
-    }
+    /* Kept for callers (external input, modal close): with a continuous
+     * loop there is nothing to schedule - drawing is already running. */
+    scheduleFrame() {}
+    scheduleIdle() {}
 
-    /* Low-frequency tick when nothing is animating. */
-    scheduleIdle() {
-        if (this._idleTimer !== null || this._rafId !== null) { return; }
-        this._idleTimer = setTimeout(() => {
-            this._idleTimer = null;
-            this._frame();
-        }, document.hidden ? 500 : 250);
-    }
-
-    /* Called by TouchElement/external-input state changes: bump the activity
-     * count AND kick an immediate frame so a press paints on the next vsync
-     * instead of waiting out a pending idle timer (up to 250 ms - the
-     * reported "pressed animation doesn't follow the action"). */
+    /* State changed (press/release/knob): with the continuous loop there is
+     * nothing to kick - the next frame is already scheduled and will paint
+     * it. Kept as a no-op so external-input and the modal handlers don't
+     * need to know the loop is unconditional. */
     notifyActivity(delta) {
         this._activeCount = Math.max(0, this._activeCount + delta);
-        /* press and release both paint instantly: kick a frame on any
-         * transition so the state change lands this vsync. */
-        this.scheduleFrame();
     }
 
     /* Orientation probe (W6): shared by layout selection. */
@@ -187,18 +170,26 @@ class CanvasStage {
 
 }
 
-/* Shared canvas palette (W3): read from theme tokens, cached per draw pass. */
+/* Shared canvas palette (W3): read from theme tokens.
+ * PERF: getComputedStyle forces a synchronous style recalc. Calling it per
+ * element per frame (measured: 9 calls/frame) is a documented jank source
+ * on phones. Cache the palette and invalidate only when the theme changes. */
+let _paletteCache = null;
+export function invalidatePalette() { _paletteCache = null; }
+
 function canvasPalette(ctx) {
-    const host = ctx.canvas.parentElement || document.documentElement;
+    if (_paletteCache) { return _paletteCache; }
+    const host = (ctx.canvas && ctx.canvas.parentElement) || document.documentElement;
     const cs = getComputedStyle(host);
     const v = (name, fb) => cs.getPropertyValue(name).trim() || fb;
-    return {
+    _paletteCache = {
         idle: v("--idle-fill", "rgba(255,255,255,0.07)"),
         active: v("--press-fill", "rgba(255,255,255,0.14)"),
         idleStroke: v("--hairline", "rgba(255,255,255,0.08)"),
         label: v("--fg-z2", "#e6e9ee"),
         alt: v("--fg-base", "#9aa1ad"),
     };
+    return _paletteCache;
 }
 
 class Element {

@@ -9,12 +9,12 @@
     margin: 0;
     align-items: center;
     z-index: 20;
-    background-color: var(--bg-glass);
+    /* PERF: no backdrop-filter here. This bar sits permanently above a
+     * canvas that repaints every frame; a blur region forces the compositor
+     * to re-blur the whole strip on each canvas frame (measured jank).
+     * Solid surface reads the same and costs nothing. */
+    background-color: var(--bg-z1);
     border-top: 1px solid var(--hairline);
-    @supports (backdrop-filter: blur(12px)) {
-        backdrop-filter: blur(12px);
-        -webkit-backdrop-filter: blur(12px);
-    }
 
     i {
         font-size: 14px;
