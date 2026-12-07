@@ -78,12 +78,10 @@ class CanvasStage {
      * instead of waiting out a pending idle timer (up to 250 ms - the
      * reported "pressed animation doesn't follow the action"). */
     notifyActivity(delta) {
-        const was = this._activeCount;
         this._activeCount = Math.max(0, this._activeCount + delta);
-        /* kick a frame on BOTH press and release: on release the count drops
-         * to 0, but the pressAnim ease is mid-flight and must not freeze on
-         * a pending idle timer (that was the laggy "pop back"). */
-        if (this._activeCount > 0 || was > 0) { this.scheduleFrame(); }
+        /* press and release both paint instantly: kick a frame on any
+         * transition so the state change lands this vsync. */
+        this.scheduleFrame();
     }
 
     /* Orientation probe (W6): shared by layout selection. */
@@ -353,15 +351,10 @@ export class GamepadButton extends TouchElement {
     draw(ctx) {
         this.path = new Path2D();
         const p = canvasPalette(ctx);
-        /* press animation: eased scale-down + accent-tinted fill.
-         * pressAnim eases 0..1 at the repaint cadence (10ms busy ticks);
-         * the knob/button then FOLLOWS the finger instead of snapping. */
-        this.pressAnim = this.pressAnim === undefined ? 0 : this.pressAnim;
-        const target = this.isActive ? 1 : 0;
-        const step = 0.25; // ~4 frames to full press at 60fps
-        this.pressAnim += (target - this.pressAnim) * step;
-        if (Math.abs(target - this.pressAnim) < 0.01) { this.pressAnim = target; }
-        const press = this.pressAnim;
+        /* NO lerp animation (user: "remove the slop animation") - the
+         * pressed state is instant and tracks the finger 1:1. The only
+         * visual press feedback: smaller + brighter, applied immediately. */
+        const press = this.isActive ? 1 : 0;
         const r = this.getScaleY(ctx) * 10 * this.scale * (1 - 0.07 * press);
         if (this.shape === "round") {
             this.path.arc(this.getX(ctx), this.getY(ctx), r, 0, 4*Math.PI, true);
@@ -376,7 +369,7 @@ export class GamepadButton extends TouchElement {
         }
         ctx.fill(this.path);
         ctx.lineWidth = 1.5;
-        ctx.strokeStyle = press > 0.05 ? p.active : p.idleStroke;
+        ctx.strokeStyle = press ? p.active : p.idleStroke;
         ctx.stroke(this.path);
 
         /* Label rides the press (same scale as the button face) */
@@ -527,12 +520,8 @@ export class GamepadJoystick extends TouchElement {
     draw(ctx) {
         this.cX = this.getX(ctx);
         this.cY = this.getY(ctx);
-        /* press ease: same treatment as buttons (scale-down + active fill) */
-        this.pressAnim = this.pressAnim === undefined ? 0 : this.pressAnim;
-        const target = this.isActive ? 1 : 0;
-        this.pressAnim += (target - this.pressAnim) * 0.25;
-        if (Math.abs(target - this.pressAnim) < 0.01) { this.pressAnim = target; }
-        this.cR = this.getScaleY(ctx) * 25 * this.scale * (1 - 0.05 * this.pressAnim);
+        /* instant press state (no lerp - see GamepadButton.draw) */
+        this.cR = this.getScaleY(ctx) * 25 * this.scale * (this.isActive ? 0.95 : 1);
 
         const p = canvasPalette(ctx);
         this.path = new Path2D();
@@ -600,14 +589,11 @@ export class Gamepad {
     }
 
     /* Any joystick whose knob is not centred? */
-    /* Anything animating? Joystick knobs mid-move OR button press eases
-     * mid-flight (pressAnim in (0,1)) - keeps the rAF cadence until the
-     * ease settles, then the loop drops back to idle. Also treat a press
-     * that has settled at 1 while isActive as busy-free (steady hold). */
+    /* Anything animating? Only joystick knobs mid-move (presses are now
+     * instant - no ease to wait out). */
     _knobsMoving() {
         for (const el of this.registeredElements) {
             if (el instanceof GamepadJoystick && (el.mouseX !== 0 || el.mouseY !== 0)) { return true; }
-            if (el.pressAnim > 0 && el.pressAnim < 1) { return true; }
         }
         return false;
     }
@@ -617,9 +603,12 @@ export class Gamepad {
         for(var e in ev) {
             document.addEventListener(ev[e], (e) => this.handleKeyEvent(e), false);
         }
+        /* passive:false is REQUIRED - we preventDefault() to stop scroll/
+         * double-tap handling, and passive listeners delay/prevent that
+         * (contributes to the "press feels delayed" report) */
         ev = ["touchstart", "touchend", "touchcancel", "touchmove"];
         for(var e in ev) {
-            this.stage.canvas.addEventListener(ev[e], (e) => this.handleTouchEvent(e), false);
+            this.stage.canvas.addEventListener(ev[e], (e) => this.handleTouchEvent(e), { passive: false });
         }
         ev = ["mousedown", "mouseup", "mousemove"];
         for(var e in ev) {

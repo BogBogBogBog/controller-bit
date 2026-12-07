@@ -10,6 +10,14 @@ canvas {
 
     width: 100%;
     height: 100%;
+
+    /* touch-action none (ROOT CAUSE of "press feels delayed"): without it
+     * the browser holds touchstart while disambiguating scroll/gestures.
+     * The canvas is a gamepad - nothing on it ever scrolls or zooms. */
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
 }
 
 /* portrait: no more blocking wall (W6) — the canvas re-lays out in JS */
