@@ -178,17 +178,22 @@ function renderCard(slot) {
 
 /* ------------------------------------------------------------- grid cells */
 
-/* MULTI-MODE DISPLAY (user: "get rid of the touch layout, it eats half the
- * screen"). No Gamepad canvas at all - a compact panel per player that shows
- * the 8 micro:bit buttons and lights up the ones the player's controller is
- * currently pressing. Touch controls are OFF in this mode, so drawing the
- * touch layout is pointless. */
+/* MULTI-MODE DISPLAY (user: "the CARD is the UI - make it fit the screen").
+ * Each slot's card IS the fullscreen element. The card contains everything:
+ * controls strip, the 8-button pad panel (lights up on controller presses),
+ * and the stick readout. One slot fills the whole viewport; several slots
+ * scroll sideways. */
 function renderGridCell(slot) {
     const cell = el("div", "robot-grid-cell");
     cell.dataset.slotId = slot.id;
 
-    cell.appendChild(el("div", "robot-grid-label", slot.name));
+    /* controls strip inside the fullscreen cell (was the top cards bar) */
+    const card = renderCard(slot);
+    card.classList.add("robot-card-in-cell");
+    slot.cardEl = card;
+    cell.appendChild(card);
 
+    /* pad panel: 8 micro:bit buttons, lit by the player's controller */
     const pad = el("div", "player-pad");
     slot.padButtons = {};
     for (const id of ["A", "B", "C", "D", "1", "2", "3", "4"]) {
@@ -246,8 +251,7 @@ function wireSlotInput(slot) {
 
 /* ------------------------------------------------------- layout sync */
 
-/* the cards bar height varies with content; expose it as a CSS var so the
- * canvas grid starts exactly below it (no overlap, no wasted space) */
+/* the add-robot strip is one slim row now; keep the CSS var in sync anyway */
 function syncBarHeight() {
     const bar = document.getElementById("robot-bar");
     if (!bar) { return; }
@@ -312,35 +316,33 @@ function renderAll() {
     }
 
     /* rebuild everything; the pad panels hold no canvas so a fresh render is
-     * cheap. Every slot gets a cell - connected shows live presses,
-     * disconnected shows greyed (never a blank screen). */
-    bar.innerHTML = "";
+     * cheap. Every slot gets a fullscreen cell; the card lives INSIDE the
+     * cell now (the card IS the UI), so the old top bar is gone. */
     grid.innerHTML = "";
 
     for (const slot of allSlots()) {
-        const card = renderCard(slot);
-        bar.appendChild(card);
-
         const cell = renderGridCell(slot);
         if (!slot.connected) { cell.classList.add("inert"); }
         grid.appendChild(cell);
         if (slot.connected) { wireSlotInput(slot); }
     }
 
-    /* Add-robot card (unlimited slots, PLAN 2.2) */
-    const addCard = el("div", "robot-card robot-add-card");
-    const addBtn = el("button", "robot-add-btn", "+ Add robot");
-    addBtn.type = "button";
-    addBtn.addEventListener("click", async () => {
-        const slot = createSlot();
-        try {
-            await connectSlot(slot.id);
-        } catch (e) {
-            notif_warn(String(e.message || e));
-        }
-    });
-    addCard.appendChild(addBtn);
-    bar.appendChild(addCard);
+    /* Add-robot: a slim button overlaying the grid's top-right, next to the
+     * gear (unlimited slots, PLAN 2.2). bar is declared above. */
+    if (bar) {
+        bar.innerHTML = "";
+        bar.hidden = false;
+        const addBtn = el("button", "robot-add-btn", "+ Add robot");
+        addBtn.type = "button";
+        addBtn.addEventListener("click", async () => {
+            try {
+                await connectSlot(createSlot().id);
+            } catch (e) {
+                notif_warn(String(e.message || e));
+            }
+        });
+        bar.appendChild(addBtn);
+    }
 
     rendered = true;
 }
