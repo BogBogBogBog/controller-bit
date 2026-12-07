@@ -178,31 +178,35 @@ function renderCard(slot) {
 
 /* ------------------------------------------------------------- grid cells */
 
-/* MULTI-MODE DISPLAY (user: "get rid of the touch layout, it eats half the
- * screen"). No Gamepad canvas at all - a compact panel per player that shows
- * the 8 micro:bit buttons and lights up the ones the player's controller is
- * currently pressing. Touch controls are OFF in this mode, so drawing the
- * touch layout is pointless. */
+/* MULTI-MODE DISPLAY (user, final): the CARD is the whole screen.
+ * No touch canvas, no big button panel. Each robot is one full-height card
+ * that fills the viewport, scrolls sideways to the next robot, and carries a
+ * compact chips row showing which micro:bit buttons the player's controller
+ * is pressing right now. */
 function renderGridCell(slot) {
     const cell = el("div", "robot-grid-cell");
     cell.dataset.slotId = slot.id;
 
-    cell.appendChild(el("div", "robot-grid-label", slot.name));
+    /* the card IS the cell content, full height */
+    const card = renderCard(slot);
+    card.classList.add("robot-card-full");
+    slot.cardEl = card;
+    cell.appendChild(card);
 
-    const pad = el("div", "player-pad");
+    /* compact pressed-chips row (replaces the big button panel) */
+    const chips = el("div", "robot-chips");
     slot.padButtons = {};
     for (const id of ["A", "B", "C", "D", "1", "2", "3", "4"]) {
-        const b = el("div", "player-pad-btn", id);
+        const b = el("div", "robot-chip", id);
         b.dataset.control = id;
-        pad.appendChild(b);
+        chips.appendChild(b);
         slot.padButtons[id] = b;
     }
-    cell.appendChild(pad);
+    card.appendChild(chips);
 
-    const stick = el("div", "player-stick");
-    slot.stickLabel = el("div", "player-stick-label", "stick: —");
-    stick.appendChild(slot.stickLabel);
-    cell.appendChild(stick);
+    /* live stick direction, one compact line */
+    slot.stickLabel = el("div", "robot-stick-line", "stick: —");
+    card.appendChild(slot.stickLabel);
 
     slot.display = {
         setElementActive(controlId, isDown) {
@@ -311,36 +315,31 @@ function renderAll() {
         }
     }
 
-    /* rebuild everything; the pad panels hold no canvas so a fresh render is
-     * cheap. Every slot gets a cell - connected shows live presses,
-     * disconnected shows greyed (never a blank screen). */
-    bar.innerHTML = "";
+    /* rebuild: one full-height card per robot inside the sideways grid.
+     * Cards keep no canvas, so a fresh render is cheap. */
     grid.innerHTML = "";
-
     for (const slot of allSlots()) {
-        const card = renderCard(slot);
-        bar.appendChild(card);
-
         const cell = renderGridCell(slot);
         if (!slot.connected) { cell.classList.add("inert"); }
         grid.appendChild(cell);
         if (slot.connected) { wireSlotInput(slot); }
     }
 
-    /* Add-robot card (unlimited slots, PLAN 2.2) */
-    const addCard = el("div", "robot-card robot-add-card");
-    const addBtn = el("button", "robot-add-btn", "+ Add robot");
-    addBtn.type = "button";
-    addBtn.addEventListener("click", async () => {
-        const slot = createSlot();
-        try {
-            await connectSlot(slot.id);
-        } catch (e) {
-            notif_warn(String(e.message || e));
-        }
-    });
-    addCard.appendChild(addBtn);
-    bar.appendChild(addCard);
+    /* the top strip holds only the Add-robot button now */
+    if (bar) {
+        bar.innerHTML = "";
+        bar.hidden = false;
+        const addBtn = el("button", "robot-add-btn", "+ Add robot");
+        addBtn.type = "button";
+        addBtn.addEventListener("click", async () => {
+            try {
+                await connectSlot(createSlot().id);
+            } catch (e) {
+                notif_warn(String(e.message || e));
+            }
+        });
+        bar.appendChild(addBtn);
+    }
 
     rendered = true;
 }
