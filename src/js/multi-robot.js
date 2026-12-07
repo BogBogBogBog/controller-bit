@@ -388,69 +388,7 @@ function renderAll() {
         bar.appendChild(addBtn);
     }
 
-    syncSlider();
     rendered = true;
-}
-
-/* ------------------------------------------------------------- slide bar */
-
-/* A real draggable slide bar under the card strip: shows where you are among
- * the robots and lets you drag/click to jump (user request). Hidden when
- * there is only one card, since there is nothing to slide through. */
-function syncSlider() {
-    const grid = document.getElementById("robot-grid");
-    const track = document.getElementById("robot-slider");
-    if (!grid || !track || !track.firstChild) { return; }
-    const wrap = track.firstChild;          // the draggable thumb
-    const max = grid.scrollWidth - grid.clientWidth;
-    const ratio = max > 0 ? Math.min(1, Math.max(0, grid.scrollLeft / max)) : 0;
-    const thumbPct = grid.scrollWidth > 0
-        ? Math.min(100, Math.max(12, (grid.clientWidth / grid.scrollWidth) * 100))
-        : 100;
-    wrap.style.width = thumbPct + "%";
-    wrap.style.left = (ratio * (100 - thumbPct)) + "%";
-    track.classList.toggle("hidden", max <= 4);
-}
-
-function buildSlider() {
-    const track = document.getElementById("robot-slider");
-    const grid = document.getElementById("robot-grid");
-    if (!track || !grid) { return; }
-
-    track.innerHTML = "";
-    const thumb = el("div", "robot-slider-thumb");
-    track.appendChild(thumb);
-
-    /* keep the bar in sync while the strip scrolls */
-    grid.addEventListener("scroll", syncSlider, { passive: true });
-    addEventListener("resize", syncSlider);
-
-    /* click / drag anywhere on the track jumps to that position */
-    let dragging = false;
-    const jumpTo = (clientX) => {
-        const rect = track.getBoundingClientRect();
-        const p = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-        const max = grid.scrollWidth - grid.clientWidth;
-        grid.scrollLeft = p * max;
-    };
-    track.addEventListener("pointerdown", (e) => {
-        dragging = true;
-        track.setPointerCapture?.(e.pointerId);
-        jumpTo(e.clientX);
-    });
-    track.addEventListener("pointermove", (e) => { if (dragging) { jumpTo(e.clientX); } });
-    const stop = () => { dragging = false; };
-    track.addEventListener("pointerup", stop);
-    track.addEventListener("pointercancel", stop);
-    track.addEventListener("pointerleave", stop);
-
-    /* mouse wheel / trackpad sideways scrolls the strip too */
-    grid.addEventListener("wheel", (e) => {
-        if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { return; } // already horizontal
-        if (grid.scrollWidth <= grid.clientWidth) { return; }
-        grid.scrollLeft += e.deltaY;
-        e.preventDefault();
-    }, { passive: false });
 }
 
 /* ------------------------------------------------------- lifecycle (main) */
@@ -520,8 +458,6 @@ export function initMultiRobot(singleUbit) {
 
     onSlotsChanged(renderAll);
     renderAll();
-    buildSlider();          /* wire the slide bar once the grid exists */
-    syncSlider();
     saveSlotsForReconnect();
 
     /* auto-reconnect best effort (E3) - never requestDevice */
