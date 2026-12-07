@@ -315,7 +315,7 @@ function renderAll() {
         }
     }
 
-    /* rebuild: one full-height card per robot inside the sideways grid.
+    /* rebuild: one card per robot, side by side in the sideways strip.
      * Cards keep no canvas, so a fresh render is cheap. */
     grid.innerHTML = "";
     for (const slot of allSlots()) {
@@ -325,18 +325,26 @@ function renderAll() {
         if (slot.connected) { wireSlotInput(slot); }
     }
 
-    /* the top strip holds only the Add-robot button now */
+    /* the top strip holds only the Add-robot button */
     if (bar) {
         bar.innerHTML = "";
         bar.hidden = false;
         const addBtn = el("button", "robot-add-btn", "+ Add robot");
         addBtn.type = "button";
-        addBtn.addEventListener("click", async () => {
-            try {
-                await connectSlot(createSlot().id);
-            } catch (e) {
-                notif_warn(String(e.message || e));
-            }
+        addBtn.addEventListener("click", () => {
+            /* ONLY create the slot and show its card - like an empty save
+             * slot. Connecting is a separate, deliberate tap on that card's
+             * Connect button (requestDevice needs its own user gesture and
+             * blocks the chooser if fired from here). */
+            const slot = createSlot();
+            /* scroll the new card into view, so it never looks like nothing
+             * happened (was: card added off-screen) */
+            requestAnimationFrame(() => {
+                const cell = grid.querySelector(`[data-slot-id="${slot.id}"]`);
+                if (cell && typeof cell.scrollIntoView === "function") {
+                    cell.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+                }
+            });
         });
         bar.appendChild(addBtn);
     }
