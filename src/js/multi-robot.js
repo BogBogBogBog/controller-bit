@@ -109,7 +109,7 @@ function renderCard(slot) {
         slot.connected ? (slot.controllerIndex !== null ? `Controller ${slot.controllerIndex + 1}` : "No pad") : "—"));
     body.appendChild(faceCol);
 
-    /* column 2: layout, profile+delete, remove - stacked */
+    /* column 2: layout, controller, profile+delete - stacked */
     const ctrlCol = el("div", "robot-card-col");
 
     const layoutRow = el("div", "robot-card-layout");
@@ -127,6 +127,45 @@ function renderCard(slot) {
     });
     layoutRow.appendChild(layoutSel);
     ctrlCol.appendChild(layoutRow);
+
+    /* per-card CONTROLLER selector (user request): pick which physical pad
+     * drives this robot. Exclusive both ways - choosing a pad here releases
+     * it from any other robot, and a robot holds only one pad. */
+    const padRow = el("div", "robot-card-pad");
+    padRow.appendChild(el("span", "robot-card-label", "Controller"));
+    const padSel = el("select", "robot-pad-select");
+    const padsNow = listPads();
+    const noneOpt = document.createElement("option");
+    noneOpt.value = ""; noneOpt.textContent = padsNow.length ? "— none —" : "No controller detected";
+    padSel.appendChild(noneOpt);
+    for (const p of padsNow) {
+        const o = document.createElement("option");
+        o.value = String(p.index);
+        /* label: "Controller 2 — Xbox Wireless Controller" */
+        o.textContent = `Controller ${p.index + 1} — ${String(p.id).slice(0, 28)}`;
+        if (p.assignedSlot && p.assignedSlot !== slot.id) {
+            o.textContent += `  (on ${p.assignedSlot})`;
+        }
+        padSel.appendChild(o);
+    }
+    padSel.value = slot.controllerIndex === null ? "" : String(slot.controllerIndex);
+    padSel.addEventListener("change", () => {
+        const val = padSel.value;
+        if (val === "") {
+            controller.unassignSlot(slot.id);
+            slot.controllerIndex = null;
+        } else {
+            const idx = Number(val);
+            controller.assignPad(idx, slot.id);
+            slot.controllerIndex = idx;
+        }
+        notif_info(val === ""
+            ? `${slot.name}: controller released.`
+            : `${slot.name}: controller ${Number(val) + 1} assigned.`);
+        renderAll();
+    });
+    padRow.appendChild(padSel);
+    ctrlCol.appendChild(padRow);
 
     const profileRow = el("div", "robot-card-profile");
     profileRow.appendChild(el("span", "robot-card-label", "Profile"));
@@ -349,7 +388,69 @@ function renderAll() {
         bar.appendChild(addBtn);
     }
 
+    syncSlider();
     rendered = true;
+}
+
+/* ------------------------------------------------------------- slide bar */
+
+/* A real draggable slide bar under the card strip: shows where you are among
+ * the robots and lets you drag/click to jump (user request). Hidden when
+ * there is only one card, since there is nothing to slide through. */
+function syncSlider() {
+    const grid = document.getElementById("robot-grid");
+    const track = document.getElementById("robot-slider");
+    if (!grid || !track || !track.firstChild) { return; }
+    const wrap = track.firstChild;          // the draggable thumb
+    const max = grid.scrollWidth - grid.clientWidth;
+    const ratio = max > 0 ? Math.min(1, Math.max(0, grid.scrollLeft / max)) : 0;
+    const thumbPct = grid.scrollWidth > 0
+        ? Math.min(100, Math.max(12, (grid.clientWidth / grid.scrollWidth) * 100))
+        : 100;
+    wrap.style.width = thumbPct + "%";
+    wrap.style.left = (ratio * (100 - thumbPct)) + "%";
+    track.classList.toggle("hidden", max <= 4);
+}
+
+function buildSlider() {
+    const track = document.getElementById("robot-slider");
+    const grid = document.getElementById("robot-grid");
+    if (!track || !grid) { return; }
+
+    track.innerHTML = "";
+    const thumb = el("div", "robot-slider-thumb");
+    track.appendChild(thumb);
+
+    /* keep the bar in sync while the strip scrolls */
+    grid.addEventListener("scroll", syncSlider, { passive: true });
+    addEventListener("resize", syncSlider);
+
+    /* click / drag anywhere on the track jumps to that position */
+    let dragging = false;
+    const jumpTo = (clientX) => {
+        const rect = track.getBoundingClientRect();
+        const p = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+        const max = grid.scrollWidth - grid.clientWidth;
+        grid.scrollLeft = p * max;
+    };
+    track.addEventListener("pointerdown", (e) => {
+        dragging = true;
+        track.setPointerCapture?.(e.pointerId);
+        jumpTo(e.clientX);
+    });
+    track.addEventListener("pointermove", (e) => { if (dragging) { jumpTo(e.clientX); } });
+    const stop = () => { dragging = false; };
+    track.addEventListener("pointerup", stop);
+    track.addEventListener("pointercancel", stop);
+    track.addEventListener("pointerleave", stop);
+
+    /* mouse wheel / trackpad sideways scrolls the strip too */
+    grid.addEventListener("wheel", (e) => {
+        if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { return; } // already horizontal
+        if (grid.scrollWidth <= grid.clientWidth) { return; }
+        grid.scrollLeft += e.deltaY;
+        e.preventDefault();
+    }, { passive: false });
 }
 
 /* ------------------------------------------------------- lifecycle (main) */
@@ -419,6 +520,8 @@ export function initMultiRobot(singleUbit) {
 
     onSlotsChanged(renderAll);
     renderAll();
+    buildSlider();          /* wire the slide bar once the grid exists */
+    syncSlider();
     saveSlotsForReconnect();
 
     /* auto-reconnect best effort (E3) - never requestDevice */

@@ -1,6 +1,6 @@
 {
   "name": "controller-bit",
-  "version": "2.3.2",
+  "version": "2.4.0",
   "description": "Web app for sending MES_DPAD events to micro:bit devices over Bluetooth, with external game controller support.",
   "license": "GPL-3.0-or-later",
   "config": {

@@ -646,18 +646,22 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
             if (on) {
                 document.getElementById("robot-bar").hidden = false;
                 document.getElementById("robot-grid").hidden = false;
+                document.getElementById("robot-slider").hidden = false;
                 initMultiRobot(ubit);
                 notif_info("Multi-Robot mode ON - connect robots from the cards at the top.");
             } else {
                 document.getElementById("robot-bar").hidden = true;
                 document.getElementById("robot-grid").hidden = true;
+                document.getElementById("robot-slider").hidden = true;
                 if (playersEl) { playersEl.innerHTML = ""; }
                 teardownMultiRobot();
                 notif_info("Multi-Robot mode OFF.");
             }
         });
         /* reflect initial state: show/hide containers at boot */
-        document.getElementById("robot-bar").hidden = !isMultiRobotMode();
-        document.getElementById("robot-grid").hidden = !isMultiRobotMode();
+        const onAtBoot = isMultiRobotMode();
+        document.getElementById("robot-bar").hidden = !onAtBoot;
+        document.getElementById("robot-grid").hidden = !onAtBoot;
+        document.getElementById("robot-slider").hidden = !onAtBoot;
     }
 }

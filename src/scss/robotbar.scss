@@ -281,6 +281,37 @@ body.multi-robot .robot-grid:not([hidden]) { display: flex; }
     min-height: 16px;
 }
 
+/* ---- slide bar under the card strip (user request) -------------------
+ * A real draggable track: drag or tap to jump between robot cards.
+ * Hidden when everything fits on screen (nothing to slide). */
+.robot-slider {
+    display: none;
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: 56px;                       /* just above the status line */
+    width: min(420px, 46vw);
+    height: 8px;
+    z-index: 32;
+    border-radius: 4px;
+    background-color: var(--bg-z2);
+    border: 1px solid var(--hairline);
+    cursor: pointer;
+    touch-action: none;                 /* we handle the drag ourselves */
+
+    &.hidden { display: none; }
+}
+body.multi-robot .robot-slider:not(.hidden):not([hidden]) { display: block; }
+
+.robot-slider-thumb {
+    position: absolute;
+    top: -1px;
+    height: 8px;
+    border-radius: 4px;
+    background-color: var(--accent);
+    transition: left 60ms linear, width 60ms linear;
+}
+
 /* ---- responsive: the 1/3 column only makes sense on wide screens ---- */
 @media (max-width: 1100px) {
     .robot-grid-cell { width: 46vw; }
@@ -296,6 +327,7 @@ body.multi-robot .robot-grid:not([hidden]) { display: flex; }
         border-radius: 18px;
         padding: 16px;
     }
+    .robot-slider { width: 76vw; bottom: 52px; }
     .robot-chips { gap: 5px; }
     .robot-chip { height: 42px; font-size: 16px; border-radius: 8px; }
     .robot-name { font-size: 16px; }
