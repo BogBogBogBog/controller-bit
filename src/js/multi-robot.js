@@ -96,18 +96,22 @@ function renderCard(slot) {
     titleRow.appendChild(connBtn);
     card.appendChild(titleRow);
 
-    /* face + controller assignment row */
-    const midRow = el("div", "robot-card-mid");
+    /* COMPACT two-column body (user screenshot: the card ate the screen) */
+    const body = el("div", "robot-card-body");
+
+    /* column 1: face over the controller line */
+    const faceCol = el("div", "robot-card-mid");
     const face = createUbitFace(document);
     face.el.classList.add("robot-face");
     slot.faceInstance = face;
-    midRow.appendChild(face.el);
-    const ctrlLine = el("span", "robot-controller-line",
-        slot.connected ? (slot.controllerIndex !== null ? `Controller ${slot.controllerIndex + 1} ✓` : "No controller assigned") : "—");
-    midRow.appendChild(ctrlLine);
-    card.appendChild(midRow);
+    faceCol.appendChild(face.el);
+    faceCol.appendChild(el("span", "robot-controller-line",
+        slot.connected ? (slot.controllerIndex !== null ? `Controller ${slot.controllerIndex + 1}` : "No pad") : "—"));
+    body.appendChild(faceCol);
 
-    /* layout select (per player, PLAN 2.14) */
+    /* column 2: layout, profile+delete, remove - stacked */
+    const ctrlCol = el("div", "robot-card-col");
+
     const layoutRow = el("div", "robot-card-layout");
     layoutRow.appendChild(el("span", "robot-card-label", "Layout"));
     const layoutSel = el("select", "robot-layout-select");
@@ -122,14 +126,8 @@ function renderCard(slot) {
         if (slot.display) { slot.display.setGamepadLayout(slot.layoutId); }
     });
     layoutRow.appendChild(layoutSel);
-    card.appendChild(layoutRow);
+    ctrlCol.appendChild(layoutRow);
 
-    /* live pressed buttons line */
-    const pressedLine = el("div", "robot-pressed", "pressed: —");
-    card.appendChild(pressedLine);
-    slot.pressedLine = pressedLine;
-
-    /* per-card controls: profile picker + delete (user request) */
     const profileRow = el("div", "robot-card-profile");
     profileRow.appendChild(el("span", "robot-card-label", "Profile"));
     const profSel = el("select", "robot-profile-select");
@@ -150,15 +148,22 @@ function renderCard(slot) {
     delBtn.addEventListener("click", () => {
         if (deleteProfile(profSel.value)) {
             notif_info(`Profile "${profSel.value}" deleted.`);
-            renderAll(); // rebuild selects
+            renderAll();
         } else {
             notif_warn("Cannot delete the last remaining profile.");
         }
     });
     profileRow.appendChild(delBtn);
-    card.appendChild(profileRow);
+    ctrlCol.appendChild(profileRow);
 
-    /* remove robot card */
+    body.appendChild(ctrlCol);
+    card.appendChild(body);
+
+    /* pressed line + remove, full width below the body */
+    const pressedLine = el("div", "robot-pressed", "pressed: —");
+    card.appendChild(pressedLine);
+    slot.pressedLine = pressedLine;
+
     const removeRow = el("div", "robot-card-remove");
     const rmBtn = el("button", "robot-remove-btn", "Remove robot");
     rmBtn.type = "button";
@@ -298,20 +303,19 @@ function renderAll() {
         const card = renderCard(slot);
         bar.appendChild(card);
 
-        if (slot.connected) {
-            let display = existingDisplays.get(slot.id);
-            if (!display) {
-                const cell = renderGridCell(slot);
-                grid.appendChild(cell);
-                wireSlotInput(slot);
-            } else {
-                slot.display = display;
-                grid.appendChild(display.stage.canvas.parentElement);
-            }
-        } else if (slot.display) {
-            /* inert slot (E4): keep the cell greyed so the grid doesn't jump */
-            slot.display.stage.canvas.parentElement.classList.add("inert");
-            grid.appendChild(slot.display.stage.canvas.parentElement);
+        /* EVERY slot gets a grid cell - connected shows live controller
+         * input, disconnected shows a greyed placeholder. Never an empty
+         * screen (user screenshot 2.2.2: disconnected slot = blank page). */
+        let display = existingDisplays.get(slot.id);
+        if (!display) {
+            const cell = renderGridCell(slot);
+            grid.appendChild(cell);
+            if (slot.connected) { wireSlotInput(slot); }
+        } else {
+            slot.display = display;
+            const cell = display.stage.canvas.parentElement;
+            cell.classList.toggle("inert", !slot.connected);
+            grid.appendChild(cell);
         }
     }
 

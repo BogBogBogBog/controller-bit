@@ -5,8 +5,9 @@
 .robot-bar {
     display: none;
     position: absolute;
-    /* compact strip at the very top; the gear (z-45, top-right) floats
-     * above it and the bar leaves right-padding so they never collide */
+    /* COMPACT STRIP: hard height cap. The card content is a two-column
+     * layout inside each card (see .robot-card) so the bar never eats the
+     * screen - the canvases below get the rest (user-reported 2.2.2). */
     top: 0;
     left: 0;
     right: 0;
@@ -14,6 +15,7 @@
     z-index: 30;
     gap: 8px;
     overflow-x: auto;
+    max-height: 150px;
     background-color: var(--bg-z2);
     border-bottom: 1px solid var(--hairline);
 }
@@ -44,7 +46,8 @@ body.multi-robot .robot-grid:not([hidden]) { display: grid; }
 
 .robot-card {
     flex: 0 0 auto;
-    min-width: 200px;
+    width: 340px;          /* compact card: two-column control grid inside */
+    max-width: 340px;
     border: 1px solid var(--hairline);
     border-radius: 12px;
     padding: 8px;
@@ -54,6 +57,22 @@ body.multi-robot .robot-grid:not([hidden]) { display: grid; }
     &.connected { border-color: var(--success); }
     &.inert { opacity: 0.45; }
     &.connecting { opacity: 0.7; }
+}
+
+/* compact two-column body: face column + control column, so the whole card
+ * fits the ~150px strip and the canvases below keep the rest of the screen */
+.robot-card-body {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 8px;
+    align-items: start;
+}
+
+.robot-card-col {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
 }
 
 .robot-card-title {
@@ -68,33 +87,39 @@ body.multi-robot .robot-grid:not([hidden]) { display: grid; }
         &.on { background-color: var(--success); }
     }
     .robot-name { cursor: pointer; color: var(--fg-z1); font-weight: 500; }
-    .robot-connect-btn,
-    .robot-profile-delete,
-    .robot-remove-btn {
-        margin-left: auto;
-        background: var(--bg-z2);
-        color: var(--fg-z1);
-        border: 1px solid var(--hairline);
-        border-radius: 6px;
-        padding: 4px 10px;
-        font-size: 11px;
-        font-family: inherit;
-        cursor: pointer;
-        transition: background-color var(--t-fast) var(--ease);
+}
 
-        &:active { transform: scale(0.96); }
-    }
-    .robot-connect-btn:first-of-type { margin-left: auto; }
-    .robot-profile-delete { margin-left: 6px; color: var(--danger); }
-    .robot-remove-btn { margin-left: 0; width: 100%; color: var(--danger); }
+.robot-connect-btn,
+.robot-profile-delete,
+.robot-remove-btn {
+    background: var(--bg-z2);
+    color: var(--fg-z1);
+    border: 1px solid var(--hairline);
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background-color var(--t-fast) var(--ease);
+
+    &:active { transform: scale(0.96); }
+}
+
+.robot-connect-btn { margin-left: auto; }
+.robot-profile-delete { color: var(--danger); }
+
+.robot-card-remove .robot-remove-btn {
+    width: 100%;
+    color: var(--danger);
+    background: transparent;
 }
 
 .robot-card-profile {
     display: flex;
     align-items: center;
     gap: 6px;
-    margin-bottom: 4px;
 
+    .robot-card-label { color: var(--fg-base); white-space: nowrap; }
     .robot-profile-select {
         flex: 1;
         background: var(--bg-z2);
@@ -119,20 +144,19 @@ body.multi-robot .robot-grid:not([hidden]) { display: grid; }
 .robot-card-mid {
     display: flex;
     align-items: center;
-    gap: 8px;
-    margin-bottom: 6px;
+    gap: 4px;
+    margin-bottom: 0;
 
-    .robot-face { transform: scale(0.8); transform-origin: left center; }
-    .robot-controller-line { color: var(--fg-base); font-size: 11px; }
+    .robot-face { transform: scale(0.65); transform-origin: left center; }
+    .robot-controller-line { color: var(--fg-base); font-size: 10px; }
 }
 
 .robot-card-layout {
     display: flex;
     align-items: center;
     gap: 6px;
-    margin-bottom: 4px;
 
-    .robot-card-label { color: var(--fg-base); }
+    .robot-card-label { color: var(--fg-base); white-space: nowrap; }
     .robot-layout-select {
         flex: 1;
         background: var(--bg-z2);
