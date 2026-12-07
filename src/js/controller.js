@@ -235,15 +235,23 @@ function poll() {
         }
 
         if (state.onSample) {
-            state.onSample({
-                pad,
-                deadzone: dz,
-                physicalDown,
-                pressedLogical: pressed,
-                direction: state.lastDirection,
-                rawDirection: dir,
-                axes: { x: ax, y: ay },
-            });
+            /* A throw in the consumer must never kill the poll loop - that
+             * was the "controller pairs but no input" failure: one TypeError
+             * in the sample callback stopped requestAnimationFrame(poll)
+             * forever while gamepadconnected kept the device list alive. */
+            try {
+                state.onSample({
+                    pad,
+                    deadzone: dz,
+                    physicalDown,
+                    pressedLogical: pressed,
+                    direction: state.lastDirection,
+                    rawDirection: dir,
+                    axes: { x: ax, y: ay },
+                });
+            } catch (e) {
+                console.error("controller sample handler failed:", e);
+            }
         }
     }
     state.rafId = requestAnimationFrame(poll);

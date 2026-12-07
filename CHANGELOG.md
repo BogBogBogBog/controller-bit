@@ -1,0 +1,125 @@
+# Changelog
+
+All notable changes to controller-bit. Versions follow semantic versioning;
+each shipped version also lands on GitHub Pages.
+
+## [2.1.5] - 2026-12-07 — controller input pipeline fixed
+
+### Fixed
+- **External controllers paired but delivered no input.** Root cause found by
+  booting the real bundle with a pad present from the start: every controller
+  press threw a `TypeError` inside the poll loop
+  (`setElementActive` called `notifyActivity`, which lives on the stage, not
+  the gamepad), and the first throw permanently killed the
+  `requestAnimationFrame` poll chain — so the pad stayed paired, the list
+  stayed populated, but no input ever flowed. Both call sites now target the
+  stage, and the poll loop catches consumer errors so a single failure can
+  never stop input again.
+
+### Added
+- `tests/controllerflow.test.mjs`: two regression tests that boot the real
+  bundle with a pad present from boot — press lights on-screen A, release
+  clears it, and the poll loop survives a throwing consumer.
+
+## [2.1.4] - 2026-12-07 — realtime repaint restored
+
+### Fixed
+- **The canvas is realtime again.** The overhaul replaced the original
+  always-on paint tick with an "on-demand" scheduler; every reported symptom
+  (blank canvas, laggy presses, clunky feel) traced to that cleverness. One
+  unconditional `requestAnimationFrame` chain paints every frame now, like
+  the original. Pauses only while the page is hidden or the settings modal
+  covers the canvas; both resume on the next frame.
+
+### Changed
+- Canvas palette cached: measured **9 forced style recalculations per frame
+  → 0** (getComputedStyle in a render loop was a real jank source).
+- `backdrop-filter` removed from the always-visible status bar and settings
+  button (they sat over a repainting canvas and forced continuous re-blur).
+- Canvas repaint pauses while the settings modal covers it.
+- Sloppy lerp press animation removed — the pressed state is instant.
+
+## [2.1.0] - 2026-12-07 — press feedback & build markers
+
+### Added
+- Press state painted on the next display frame via rAF (later superseded by
+  2.1.4's continuous loop).
+- Visible build marker: the version under the title is now 13 px accent blue,
+  logged as a console banner, and stamped on `<html data-build>` — so
+  "which build am I running?" is always answerable.
+
+### Changed
+- Touch listeners registered `{ passive: false }` (required for
+  `preventDefault` to work without browser-side delay).
+- Preview-first workflow: code lands on `main`, GitHub Pages deploys only
+  after sign-off on the local preview.
+
+## [2.0.x] - 2026-12-06 — UX/UI overhaul series
+
+### Added — 2.0.0
+- **Theme system**: light/dark/auto from one token set, switchable in
+  Settings → Appearance.
+- **Frosted-glass styling** with solid fallbacks.
+- **External controller support**: any pad the browser recognises; live
+  controller list, press test, rumble toggle, Nintendo A/B swap toggle,
+  user-adjustable deadzone (5–50 %).
+- **Button mapping UI**: rows are the micro:bit's eight BLE buttons; press
+  Rebind then press the pad button that should send it. Stick directions get
+  per-direction toggles; diagonals fire two buttons at once.
+- **Layout 4**: left two-axis joystick + four 1/2/3/4 buttons, works with
+  stock MES_DPAD firmware (no UART).
+- **Portrait layouts** for 1/2/4; the blocking "rotate your phone" wall is
+  gone (layout 9 keeps a soft hint).
+- **Onboarding**: first-run 3-step overlay (skippable, remembered) plus a
+  persistent helper card while disconnected.
+- **Layout editor**: open from Settings → Layout → Edit; drag controls,
+  add from a palette, remove, reset to preset. Positions saved per layout
+  *and* per orientation.
+- **Build pipeline migrated** from Parcel (broken on modern Node; needed
+  Node 16 + native addons) to plain Node scripts with esbuild + sass. Runs
+  on any Node ≥ 18 with no compilation.
+- **Safe deploys**: `npm run deploy` publishes only `dist/` to the
+  `gh-pages` branch; `main` history is never rewritten. Replaces the
+  upstream `deploy.sh` that force-pushed over `main`.
+
+### Fixed — across 2.0.1–2.0.9
+- Settings dialog opened off-screen / rendered under the gamepad canvas /
+  appeared as an unpaintable ghost (three separate layering and display
+  bugs, each screenshot-diagnosed).
+- Stale-app bug: the upstream service worker was cache-first forever with
+  no takeover, so phones kept running old code no matter what deployed.
+  Rewritten: network-first, `skipWaiting` + `clients.claim`, old caches
+  deleted on activate, and the worker file itself bypasses HTTP caching
+  (`updateViaCache: 'none'`).
+- External stick Y axis inverted on the on-screen knob mirror (Gamepad axes
+  are maths-oriented; the screen is not).
+- Button mapping redesigned after user feedback: v1 stored bindings
+  backwards (physical → physical). v2 stores pad button → micro:bit button,
+  1:1, with reverse lookup.
+- Rebind button submitted the settings `<form>` (default `type="submit"`)
+  and reloaded the page — the "settings vanish" bug.
+- GATT event queue: FIFO (was LIFO — rapid taps reached the micro:bit in
+  reverse and could stick buttons), dead writes caught, queue flushed on
+  disconnect.
+- Layout editor: duplicate control ids refused; add/remove actually
+  rendered; drag delta anchored correctly; overrides sanitised from legacy
+  data.
+
+## [1.0.x] - 2026-12-06 — fork bootstrap
+
+### Added
+- `controller-bit` forked from
+  [JakobST1n/microbit-gamepad](https://github.com/JakobST1n/microbit-gamepad)
+  (GPL-3.0). Upstream history preserved under the `upstream-snapshot` tag.
+- Smoke test suite; smoke + user-flow suites run on every change.
+- GPL-3.0 compliance: LICENSE kept verbatim, modification notice and
+  upstream credit in the README, source linked from the page.
+
+### Fixed
+- External stick Y-axis inversion (first user-reported bug).
+- ESP-style deploy guidance when process spawning is blocked in restricted
+  environments.
+
+## Unreleased
+
+- Nothing pending; see [FIX.md](FIX.md) (local working notes, not shipped).

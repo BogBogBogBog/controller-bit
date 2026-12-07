@@ -827,13 +827,18 @@ export class Gamepad {
     }
 
     /* Set the pressed/active visual state of an on-screen control by id.
-     * The redraw loop picks it up (fast cadence while active). */
+     * NOTE: this is a Gamepad method; notifyActivity/scheduleFrame live on
+     * CanvasStage (this.stage). Calling them unqualified threw a TypeError
+     * on every controller press, and poll()'s rAF chain died with it -
+     * that was the "controller pairs but no input" bug. */
     setElementActive(id, isActive) {
         const element = this.#findElement(id);
         if (!element) { return; }
         if (element.isActive !== isActive) {
             element.isActive = isActive;
-            this.notifyActivity(isActive ? 1 : -1);
+            if (this.stage && this.stage.notifyActivity) {
+                this.stage.notifyActivity(isActive ? 1 : -1);
+            }
         }
     }
 
@@ -849,7 +854,7 @@ export class Gamepad {
         const offset = joystickKnobOffset(nx, ny, element.cR);
         element.mouseX = Math.max(-element.cR, Math.min(element.cR, offset.x));
         element.mouseY = Math.max(-element.cR, Math.min(element.cR, offset.y));
-        this.scheduleFrame(); // paint the knob movement on the next vsync
+        if (this.stage && this.stage.scheduleFrame) { this.stage.scheduleFrame(); }
     }
 
     /* Reset any externally-forced visual state (layout switches, etc.). */

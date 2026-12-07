@@ -134,3 +134,9 @@ dist
 
 # local npm cache (test installs)
 .npm-cache/
+
+# local working docs - not part of the shipped repo
+PLAN.md
+FIX.md
+.npm-cache/
+probe-controller.mjs
