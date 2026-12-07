@@ -62,11 +62,11 @@ export function migrateLegacy() {
     const profiles = readJSON(PROFILES_KEY);
     if (profiles && typeof profiles === "object" && Object.keys(profiles).length > 0) { return; }
     const legacy = sanitise(readJSON(LEGACY_KEY));
-    if (!legacy) { return; }
-    // legacy single-mode bindings become the Default profile; the legacy key
-    // is NEVER deleted (keeps downgrade possible, PLAN §4.3)
+    /* ALWAYS leave at least one profile: legacy bindings if they exist,
+     * blank defaults otherwise. (Guards against external writes that empty
+     * the store - e.g. the multi-robot card UI reading/writing profiles.) */
     const all = readJSON(PROFILES_KEY) || {};
-    all[DEFAULT_PROFILE_NAME] = legacy;
+    all[DEFAULT_PROFILE_NAME] = legacy || blankProfile();
     writeJSON(PROFILES_KEY, all);
     if (!readJSON(ACTIVE_KEY)) { writeJSON(ACTIVE_KEY, DEFAULT_PROFILE_NAME); }
 }
