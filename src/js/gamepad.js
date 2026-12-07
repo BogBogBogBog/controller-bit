@@ -27,35 +27,59 @@ class CanvasStage {
 
         console.debug("Created canvas", this.canvas);
 
-        /* On-demand repaint (FIX.md #9, rev 2): the chain ALWAYS reschedules
-         * - v2.0.5 returned early when the page was hidden, which killed the
-         * loop permanently on background-tab loads (blank gamepad). While
-         * hidden it idles at 500 ms; visible it runs fast (10 ms) only while
-         * a control/knob is animating, otherwise 250 ms. */
+        /* On-demand repaint (rev 3 - press responsiveness). rAF-based so the
+         * press state lands on the NEXT display frame, not up to 250 ms
+         * later via a pending setTimeout (the "clunky" feel). Idle still
+         * throttles: rAF while anything animates, 250 ms otherwise, 500 ms
+         * when hidden. notifyActivity() kicks an immediate frame. */
         this._activeCount = 0;
         this.onKnobProbe = null; // Gamepad sets this to its registeredElements probe
-        const loop = () => {
+        this._rafId = null;
+        this._idleTimer = null;
+        const frame = () => {
+            this._rafId = null;
             try {
                 if (document.hidden) {
-                    this._frameTimer = setTimeout(loop, 500);
+                    this.scheduleIdle();
                     return;
                 }
                 const busy = this._activeCount > 0 || (this.onKnobProbe && this.onKnobProbe());
                 this.drawElements();
-                this._frameTimer = setTimeout(loop, busy ? 10 : 250);
+                if (busy) { this.scheduleFrame(); } else { this.scheduleIdle(); }
             } catch (e) {
                 /* even an unexpected error must not stop the chain */
                 console.error("repaint loop error:", e);
-                this._frameTimer = setTimeout(loop, 250);
+                this.scheduleIdle();
             }
         };
-        this._frameTimer = setTimeout(loop, 10);
+        this._frame = frame;
+        this.scheduleFrame();
     }
 
-    /* Called by TouchElement/external-input state changes so the next frame
-     * runs at the fast cadence while something is animating. */
+    /* Next vsync frame (drawing cadence while anything animates). */
+    scheduleFrame() {
+        if (this._rafId !== null) { return; }
+        clearTimeout(this._idleTimer);
+        this._idleTimer = null;
+        this._rafId = requestAnimationFrame(() => this._frame());
+    }
+
+    /* Low-frequency tick when nothing is animating. */
+    scheduleIdle() {
+        if (this._idleTimer !== null || this._rafId !== null) { return; }
+        this._idleTimer = setTimeout(() => {
+            this._idleTimer = null;
+            this._frame();
+        }, document.hidden ? 500 : 250);
+    }
+
+    /* Called by TouchElement/external-input state changes: bump the activity
+     * count AND kick an immediate frame so a press paints on the next vsync
+     * instead of waiting out a pending idle timer (up to 250 ms - the
+     * reported "pressed animation doesn't follow the action"). */
     notifyActivity(delta) {
         this._activeCount = Math.max(0, this._activeCount + delta);
+        if (this._activeCount > 0) { this.scheduleFrame(); }
     }
 
     /* Orientation probe (W6): shared by layout selection. */
@@ -325,7 +349,16 @@ export class GamepadButton extends TouchElement {
     draw(ctx) {
         this.path = new Path2D();
         const p = canvasPalette(ctx);
-        const r = this.getScaleY(ctx) * 10 * this.scale;
+        /* press animation: eased scale-down + accent-tinted fill.
+         * pressAnim eases 0..1 at the repaint cadence (10ms busy ticks);
+         * the knob/button then FOLLOWS the finger instead of snapping. */
+        this.pressAnim = this.pressAnim === undefined ? 0 : this.pressAnim;
+        const target = this.isActive ? 1 : 0;
+        const step = 0.25; // ~4 frames to full press at 60fps
+        this.pressAnim += (target - this.pressAnim) * step;
+        if (Math.abs(target - this.pressAnim) < 0.01) { this.pressAnim = target; }
+        const press = this.pressAnim;
+        const r = this.getScaleY(ctx) * 10 * this.scale * (1 - 0.07 * press);
         if (this.shape === "round") {
             this.path.arc(this.getX(ctx), this.getY(ctx), r, 0, 4*Math.PI, true);
         } else if (this.shape === "square") {
@@ -339,10 +372,10 @@ export class GamepadButton extends TouchElement {
         }
         ctx.fill(this.path);
         ctx.lineWidth = 1.5;
-        ctx.strokeStyle = p.idleStroke;
+        ctx.strokeStyle = press > 0.05 ? p.active : p.idleStroke;
         ctx.stroke(this.path);
 
-        /* Label: Kufam (brand font) at a readable size (fixes 8px Press Start 2P, A4). */
+        /* Label rides the press (same scale as the button face) */
         ctx.font = `500 ${Math.max(14, Math.floor(r * 0.9))}px 'Kufam', monospace`;
         ctx.textBaseline = "middle";
         ctx.textAlign = "center";
@@ -490,7 +523,12 @@ export class GamepadJoystick extends TouchElement {
     draw(ctx) {
         this.cX = this.getX(ctx);
         this.cY = this.getY(ctx);
-        this.cR = this.getScaleY(ctx) * 25 * this.scale;
+        /* press ease: same treatment as buttons (scale-down + active fill) */
+        this.pressAnim = this.pressAnim === undefined ? 0 : this.pressAnim;
+        const target = this.isActive ? 1 : 0;
+        this.pressAnim += (target - this.pressAnim) * 0.25;
+        if (Math.abs(target - this.pressAnim) < 0.01) { this.pressAnim = target; }
+        this.cR = this.getScaleY(ctx) * 25 * this.scale * (1 - 0.05 * this.pressAnim);
 
         const p = canvasPalette(ctx);
         this.path = new Path2D();
@@ -558,9 +596,13 @@ export class Gamepad {
     }
 
     /* Any joystick whose knob is not centred? */
+    /* Anything animating? Joystick knobs mid-move OR button press eases
+     * mid-flight (pressAnim in (0,1)) - keeps the rAF cadence until the
+     * ease settles, then the loop drops back to idle. */
     _knobsMoving() {
         for (const el of this.registeredElements) {
             if (el instanceof GamepadJoystick && (el.mouseX !== 0 || el.mouseY !== 0)) { return true; }
+            if (el.pressAnim !== undefined && el.pressAnim > 0 && el.pressAnim < 1) { return true; }
         }
         return false;
     }
@@ -822,6 +864,7 @@ export class Gamepad {
         const offset = joystickKnobOffset(nx, ny, element.cR);
         element.mouseX = Math.max(-element.cR, Math.min(element.cR, offset.x));
         element.mouseY = Math.max(-element.cR, Math.min(element.cR, offset.y));
+        this.scheduleFrame(); // paint the knob movement on the next vsync
     }
 
     /* Reset any externally-forced visual state (layout switches, etc.). */
