@@ -9,6 +9,7 @@ import { createExternalInput } from './external-input.js';
 import { createUbitFace } from './ubitface.js';
 import { initShell } from './shell.js';
 import * as layouteditor from './layouteditor.js';
+import { isMultiRobotMode, setMultiRobotMode, initMultiRobot, teardownMultiRobot } from './multi-robot.js';
 
 /* aliases used by the settings UI below */
 const DIRECTION_ROWS_SAFE = ["up", "down", "left", "right", "upleft", "upright", "downleft", "downright"];
@@ -76,6 +77,21 @@ if (statusFaceEl) {
 
 /* Onboarding + theme + helper card (W1/W7) */
 initShell({ document, face });
+
+/* Multi-Robot Mode (PLAN 2.2.0): an explicit toggle in Settings.
+ * OFF (default) = today's v2.1.5 app, this whole code path untouched.
+ * ON  = the multi-robot UI takes over the main screen; touch is disabled;
+ *       each player gets a display canvas, a binding profile and per-player
+ *       settings. The single-mode wiring below stays alive but unused while
+ *       the toggle is ON (E11: switching OFF restores everything). */
+if (isMultiRobotMode()) {
+    initMultiRobot(ubit);
+    document.getElementById("btn_connect")?.addEventListener("click", () => {
+        /* single-mode CONNECT is inert in multi mode - the robot cards own
+         * connecting. Point the user at the bar. */
+        notif_info("Multi-Robot mode is ON - connect robots from the cards at the top.");
+    });
+}
 
 /* Orientation flip (W6): re-apply the layout when the phone rotates,
  * but never mid-edit (the editor would wipe in-progress drags). */
@@ -615,5 +631,33 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
     }
     if (helperBtn) {
         helperBtn.addEventListener("click", () => document.getElementById("btn_connect").click());
+    }
+}
+
+/* ------------------------------------------- multi-robot toggle (PLAN 2.10) */
+{
+    const toggle = document.querySelector(".settings-dialog #enable-multi-robot");
+    const playersEl = document.getElementById("multi-robot-players");
+    if (toggle) {
+        toggle.checked = isMultiRobotMode();
+        toggle.addEventListener("change", (v) => {
+            const on = v.target.checked;
+            setMultiRobotMode(on);
+            if (on) {
+                document.getElementById("robot-bar").hidden = false;
+                document.getElementById("robot-grid").hidden = false;
+                initMultiRobot(ubit);
+                notif_info("Multi-Robot mode ON - connect robots from the cards at the top.");
+            } else {
+                document.getElementById("robot-bar").hidden = true;
+                document.getElementById("robot-grid").hidden = true;
+                if (playersEl) { playersEl.innerHTML = ""; }
+                teardownMultiRobot();
+                notif_info("Multi-Robot mode OFF.");
+            }
+        });
+        /* reflect initial state: show/hide containers at boot */
+        document.getElementById("robot-bar").hidden = !isMultiRobotMode();
+        document.getElementById("robot-grid").hidden = !isMultiRobotMode();
     }
 }

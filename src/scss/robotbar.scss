@@ -1,0 +1,154 @@
+/*
+ * Robot cards bar + player canvas grid (PLAN 2.2.0 §4.8).
+ * Hidden entirely unless Multi-Robot mode is ON (body.multi-robot).
+ */
+.robot-bar {
+    display: none;
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 30;
+    gap: 8px;
+    padding: 8px;
+    overflow-x: auto;
+    background-color: var(--bg-z2);
+    border-bottom: 1px solid var(--hairline);
+}
+body.multi-robot .robot-bar:not([hidden]) { display: flex; }
+
+.robot-card {
+    flex: 0 0 auto;
+    min-width: 200px;
+    border: 1px solid var(--hairline);
+    border-radius: 12px;
+    padding: 8px;
+    background-color: var(--bg-z1);
+    font-size: 12px;
+
+    &.connected { border-color: var(--success); }
+    &.inert { opacity: 0.45; }
+    &.connecting { opacity: 0.7; }
+}
+
+.robot-card-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+
+    .robot-dot {
+        width: 8px; height: 8px; border-radius: 4px;
+        background-color: var(--fg-base);
+        &.on { background-color: var(--success); }
+    }
+    .robot-name { cursor: pointer; color: var(--fg-z1); font-weight: 500; }
+    .robot-connect-btn {
+        margin-left: auto;
+        background: var(--bg-z2);
+        color: var(--fg-z1);
+        border: 1px solid var(--hairline);
+        border-radius: 6px;
+        padding: 2px 8px;
+        font-size: 11px;
+        font-family: inherit;
+        cursor: pointer;
+    }
+}
+
+.robot-card-mid {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+
+    .robot-face { transform: scale(0.8); transform-origin: left center; }
+    .robot-controller-line { color: var(--fg-base); font-size: 11px; }
+}
+
+.robot-card-layout {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+
+    .robot-card-label { color: var(--fg-base); }
+    .robot-layout-select {
+        background: var(--bg-z2);
+        color: var(--fg-z1);
+        border: 1px solid var(--hairline);
+        border-radius: 6px;
+        padding: 2px 4px;
+        font-size: 11px;
+        font-family: inherit;
+        max-width: 140px;
+    }
+}
+
+.robot-pressed {
+    color: var(--accent);
+    font-size: 11px;
+    min-height: 14px;
+}
+
+.robot-add-card {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    .robot-add-btn {
+        background: var(--accent);
+        color: var(--accent-ink);
+        border: none;
+        border-radius: 8px;
+        padding: 8px 14px;
+        font-size: 12px;
+        font-family: inherit;
+        font-weight: 500;
+        cursor: pointer;
+    }
+}
+
+/* ---- player canvas grid (PLAN §4.8: grid, all players visible) ---- */
+.robot-grid {
+    display: none;
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 44px;
+    z-index: 25;
+    overflow: auto;
+    padding: 0;
+    background-color: var(--bg-base);
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 2px;
+}
+body.multi-robot .robot-grid:not([hidden]) { display: grid; }
+
+.robot-grid-cell {
+    position: relative;
+    min-height: 240px;
+    background-color: var(--bg-base);
+    border: 1px solid var(--hairline);
+    overflow: hidden;
+
+    &.inert { opacity: 0.4; }
+}
+
+.robot-grid-label {
+    position: absolute;
+    top: 4px;
+    left: 8px;
+    z-index: 5;
+    font-size: 12px;
+    color: var(--fg-z1);
+    pointer-events: none;
+}
+
+/* display-only canvases fill their grid cell, not the viewport (PLAN §4.4) */
+canvas.in-grid {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}

@@ -1,0 +1,322 @@
+/*
+ * Multi-Robot Mode UI (PLAN 2.2.0 §4.7/4.8).
+ *
+ * Runs only when multiRobotMode is ON. Builds:
+ *   - #robot-bar: one card per slot (connect/disconnect, name, face, layout
+ *     select, controller assignment, live pressed buttons) + an Add button
+ *   - #robot-grid: one display-only gamepad canvas per connected slot
+ *   - a per-player settings section inside the existing settings dialog
+ *
+ * Touch is DISABLED in this mode (decision 2.5): the player canvases are
+ * display-only Gamepad instances (interactive:false) driven purely by their
+ * assigned physical controller via controller.setSampleHandler.
+ */
+import {
+    createSlot, removeSlot, connectSlot, disconnectSlot, getSlot, allSlots,
+    onSlotsChanged, adoptExistingConnection, autoReconnect, canAutoReconnect,
+} from "./robot-manager.js";
+import { Gamepad } from "./gamepad.js";
+import { createUbitFace } from "./ubitface.js";
+import { createExternalInput } from "./external-input.js";
+import * as controller from "./controller.js";
+import {
+    listProfiles, getProfileForSlot, setProfileForSlot,
+} from "./profiles.js";
+import {
+    getDeadzoneForSlot, setDeadzoneForSlot,
+    getRumbleForSlot, setRumbleForSlot,
+    getNintendoForSlot, setNintendoForSlot,
+    listPads,
+} from "./controller.js";
+import { LAYOUT_OPTIONS } from "./layouts.js";
+import { notif_info, notif_warn } from "./notification.js";
+
+const MODE_KEY = "multiRobotMode";
+const SLOTS_BACKUP_KEY = "multiRobotSavedSlots"; // for auto-reconnect (E3)
+
+export function isMultiRobotMode() {
+    try { return localStorage.getItem(MODE_KEY) === "true"; } catch (e) { return false; }
+}
+
+export function setMultiRobotMode(on) {
+    try { localStorage.setItem(MODE_KEY, on ? "true" : "false"); } catch (e) { /* ignore */ }
+}
+
+/* ------------------------------------------------------------- persistence */
+
+function saveSlotsForReconnect() {
+    /* remember device ids + names so the next load can try getDevices() (E3) */
+    const connected = allSlots()
+        .filter((s) => s.device)
+        .map((s) => ({ deviceId: s.device.id, name: s.name }));
+    try { localStorage.setItem(SLOTS_BACKUP_KEY, JSON.stringify(connected)); } catch (e) { /* ignore */ }
+}
+
+/* -------------------------------------------------------------- UI helpers */
+
+function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) { e.className = cls; }
+    if (text !== undefined) { e.textContent = text; }
+    return e;
+}
+
+/* ------------------------------------------------------------------- cards */
+
+function renderCard(slot) {
+    const card = el("div", `robot-card ${slot.connected ? "connected" : "inert"}`);
+    card.dataset.slotId = slot.id;
+
+    /* title row: status dot + editable name + connect/disconnect */
+    const titleRow = el("div", "robot-card-title");
+    titleRow.appendChild(el("span", `robot-dot ${slot.connected ? "on" : "off"}`));
+    const nameBtn = el("span", "robot-name", slot.name);
+    nameBtn.title = "Tap to rename";
+    nameBtn.addEventListener("click", () => {
+        const name = prompt("Robot name:", slot.name);
+        if (name) { import("./robot-manager.js").then((m) => m.renameSlot(slot.id, name)); }
+    });
+    titleRow.appendChild(nameBtn);
+    const connBtn = el("button", "robot-connect-btn");
+    connBtn.type = "button";
+    connBtn.textContent = slot.connected ? "Disconnect" : "Connect";
+    connBtn.addEventListener("click", async () => {
+        if (slot.connected) {
+            disconnectSlot(slot.id);
+        } else {
+            connBtn.disabled = true;
+            card.classList.add("connecting");
+            try { await connectSlot(slot.id); } catch (e) { notif_warn(String(e.message || e)); }
+            connBtn.disabled = false;
+            card.classList.remove("connecting");
+        }
+    });
+    titleRow.appendChild(connBtn);
+    card.appendChild(titleRow);
+
+    /* face + controller assignment row */
+    const midRow = el("div", "robot-card-mid");
+    const face = createUbitFace(document);
+    face.el.classList.add("robot-face");
+    slot.faceInstance = face;
+    midRow.appendChild(face.el);
+    const ctrlLine = el("span", "robot-controller-line",
+        slot.connected ? (slot.controllerIndex !== null ? `Controller ${slot.controllerIndex + 1} ✓` : "No controller assigned") : "—");
+    midRow.appendChild(ctrlLine);
+    card.appendChild(midRow);
+
+    /* layout select (per player, PLAN 2.14) */
+    const layoutRow = el("div", "robot-card-layout");
+    layoutRow.appendChild(el("span", "robot-card-label", "Layout"));
+    const layoutSel = el("select", "robot-layout-select");
+    for (const opt of LAYOUT_OPTIONS) {
+        const o = document.createElement("option");
+        o.value = opt.value; o.textContent = opt.label;
+        layoutSel.appendChild(o);
+    }
+    layoutSel.value = slot.layoutId;
+    layoutSel.addEventListener("change", () => {
+        slot.layoutId = layoutSel.value;
+        if (slot.display) { slot.display.setGamepadLayout(slot.layoutId); }
+    });
+    layoutRow.appendChild(layoutSel);
+    card.appendChild(layoutRow);
+
+    /* live pressed buttons line */
+    const pressedLine = el("div", "robot-pressed", "pressed: —");
+    card.appendChild(pressedLine);
+    slot.pressedLine = pressedLine;
+
+    return card;
+}
+
+/* ------------------------------------------------------------ canvas cells */
+
+function renderGridCell(slot) {
+    const cell = el("div", "robot-grid-cell");
+    cell.dataset.slotId = slot.id;
+    const label = el("div", "robot-grid-label", slot.name);
+    cell.appendChild(label);
+    /* display-only gamepad: interactive:false => no touch/mouse/key listeners
+     * (PLAN §4.4, decision 2.5) */
+    const display = new Gamepad(cell, { interactive: false, stageId: `display-${slot.id}` });
+    display.setGamepadLayout(slot.layoutId);
+    slot.display = display;
+    return cell;
+}
+
+/* ------------------------------------------------------- per-slot wiring */
+
+function wireSlotInput(slot) {
+    /* one external-input mapper per slot, resolving bindings from THAT slot's
+     * profile (PLAN §4.6) */
+    slot.externalInput = createExternalInput({
+        emit: (controlId, action) => {
+            if (!slot.connected) { return; }
+            const code = { A: [1, 2], B: [3, 4], C: [5, 6], D: [7, 8], "1": [9, 10], "2": [11, 12], "3": [13, 14], "4": [15, 16] }[controlId];
+            if (!code) { return; }
+            if (slot.ubit && slot.ubit.isConnected()) {
+                slot.ubit.sendEvent(1104 /* MES_DPAD_CONTROLLER_ID */, action === "touchstart" ? code[0] : code[1]);
+            }
+        },
+        setVisual: (controlId, isDown) => {
+            if (slot.display) { slot.display.setElementActive(controlId, isDown); }
+        },
+        getBinding: (kind, key) => {
+            const prof = getProfileForSlot(slot.id);
+            const { controlForButton, controlsForDirection } = profilesApi();
+            return kind === "button" ? controlForButton(prof, key) : controlsForDirection(prof, key);
+        },
+    });
+    /* assign the first free pad to this slot automatically (first-come wins) */
+    const pads = listPads();
+    const free = pads.find((p) => !p.assignedSlot);
+    if (free) { controller.assignPad(free.index, slot.id); slot.controllerIndex = free.index; }
+}
+
+/* lazy import to avoid a cycle: profiles.js <- multi-robot.js is fine, but
+ * controlForButton lives in profiles.js; keep one reference. */
+let _profilesApi = null;
+function profilesApi() {
+    if (!_profilesApi) {
+        _profilesApi = require0();
+    }
+    return _profilesApi;
+}
+function require0() {
+    /* esbuild resolves this static import at build time; hoisted below via
+     * the import statement at the top of the file list. */
+    return { controlForButton: controlForButtonRef, controlsForDirection: controlsForDirectionRef };
+}
+import { controlForButton as controlForButtonRef, controlsForDirection as controlsForDirectionRef } from "./profiles.js";
+
+/* ------------------------------------------------------------ main render */
+
+let rendered = false;
+
+function renderAll() {
+    const bar = document.getElementById("robot-bar");
+    const grid = document.getElementById("robot-grid");
+    if (!bar || !grid) { return; }
+
+    /* faces and displays hold DOM; rebuild cards, reuse displays by id */
+    const existingDisplays = new Map(allSlots().filter((s) => s.display).map((s) => [s.id, s.display]));
+    bar.innerHTML = "";
+    grid.innerHTML = "";
+
+    for (const slot of allSlots()) {
+        const card = renderCard(slot);
+        bar.appendChild(card);
+
+        if (slot.connected) {
+            let display = existingDisplays.get(slot.id);
+            if (!display) {
+                const cell = renderGridCell(slot);
+                grid.appendChild(cell);
+                wireSlotInput(slot);
+            } else {
+                slot.display = display;
+                grid.appendChild(display.stage.canvas.parentElement);
+            }
+        } else if (slot.display) {
+            /* inert slot (E4): keep the cell greyed so the grid doesn't jump */
+            slot.display.stage.canvas.parentElement.classList.add("inert");
+            grid.appendChild(slot.display.stage.canvas.parentElement);
+        }
+    }
+
+    /* Add-robot card (unlimited slots, PLAN 2.2) */
+    const addCard = el("div", "robot-card robot-add-card");
+    const addBtn = el("button", "robot-add-btn", "+ Add robot");
+    addBtn.type = "button";
+    addBtn.addEventListener("click", async () => {
+        const slot = createSlot();
+        try {
+            await connectSlot(slot.id);
+        } catch (e) {
+            notif_warn(String(e.message || e));
+        }
+    });
+    addCard.appendChild(addBtn);
+    bar.appendChild(addCard);
+
+    rendered = true;
+}
+
+/* ------------------------------------------------------- lifecycle (main) */
+
+export function initMultiRobot(singleUbit) {
+    document.body.classList.add("multi-robot");
+
+    /* E10: adopt an existing single-mode connection instead of dropping it */
+    if (singleUbit && singleUbit.isConnected && singleUbit.isConnected()) {
+        adoptExistingConnection(singleUbit);
+    } else {
+        createSlot(); // always at least one card, ready to connect
+    }
+
+    /* per-slot sample routing (PLAN §4.5): every assigned pad feeds its slot */
+    controller.setSampleHandler((slotId, sample) => {
+        const slot = getSlot(slotId);
+        if (!slot) { return; }
+        if (slot.externalInput) { slot.externalInput.sample(sample); }
+        if (slot.pressedLine) {
+            const downs = Object.entries(sample.physicalDown || {})
+                .filter(([, d]) => d).map(([i]) => {
+                    const names = { 0: "A", 1: "B", 2: "X", 3: "Y", 4: "LB", 5: "RB", 6: "LT", 7: "RT" };
+                    return names[i] || `B${i}`;
+                });
+            slot.pressedLine.textContent = "pressed: " + (downs.length ? downs.join(" + ") : "—");
+        }
+        /* per-player rumble (PLAN 2.13) */
+        if (sample.pressedLogical && sample.pressedLogical.length > (slot._lastPressed || 0)) {
+            if (getRumbleForSlot(slotId)) {
+                const act = sample.pad && sample.pad.vibrationActuator;
+                if (act && typeof act.playEffect === "function") {
+                    try { act.playEffect("dual-rumble", { duration: 5, strongMagnitude: 0.5, weakMagnitude: 0.5 }); } catch (e) { /* unsupported */ }
+                }
+            }
+        }
+        slot._lastPressed = sample.pressedLogical ? sample.pressedLogical.length : 0;
+    });
+
+    controller.onGamepadsChanged(() => {
+        /* auto-assign newly appeared pads to slots without one */
+        const pads = listPads();
+        for (const p of pads) {
+            if (!p.assignedSlot) {
+                const freeSlot = allSlots().find((s) => s.controllerIndex === null && s.connected);
+                if (freeSlot) {
+                    controller.assignPad(p.index, freeSlot.id);
+                    freeSlot.controllerIndex = p.index;
+                }
+            }
+        }
+        renderAll();
+    });
+
+    onSlotsChanged(renderAll);
+    renderAll();
+    saveSlotsForReconnect();
+
+    /* auto-reconnect best effort (E3) - never requestDevice */
+    const saved = (() => {
+        try { return JSON.parse(localStorage.getItem(SLOTS_BACKUP_KEY) || "[]"); } catch (e) { return []; }
+    })();
+    if (canAutoReconnect() && saved.length > 0) {
+        autoReconnect(saved).then((re) => {
+            if (re.length) { notif_info(`Reconnected ${re.length} robot${re.length > 1 ? "s" : ""}.`); }
+        });
+    }
+
+    /* remember slots for the next page load */
+    onSlotsChanged(saveSlotsForReconnect);
+    window.addEventListener("beforeunload", saveSlotsForReconnect);
+}
+
+/** Toggle OFF: hide the multi UI, stop per-slot routing, keep connections (E11). */
+export function teardownMultiRobot() {
+    document.body.classList.remove("multi-robot");
+    saveSlotsForReconnect();
+    rendered = false;
+}

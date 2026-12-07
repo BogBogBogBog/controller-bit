@@ -3,6 +3,35 @@
 All notable changes to controller-bit. Versions follow semantic versioning;
 each shipped version also lands on GitHub Pages.
 
+## [2.2.0] - 2026-12-07 — Multi-Robot Mode
+
+### Added
+- **Multi-Robot Mode** (Settings → Multi-Robot): an explicit toggle. When ON,
+  connect **any number** of micro:bit robots, one per card in a scrollable top
+  bar — each driven by its **own physical controller**, with its **own binding
+  profile, layout and per-player settings** (rumble / Nintendo swap / deadzone).
+  **Touch controls are disabled** in this mode; each player's canvas is a live
+  display of their controller input in a grid (all players visible at once).
+  Toggle OFF restores the exact v2.1.5 single-robot app.
+- **Binding profiles**: named, saveable binding sets. Legacy single-robot
+  bindings migrate automatically into a "Default" profile. Profiles are
+  assignable per robot slot; deleting a profile reassigns its slots; the last
+  profile can never be deleted.
+- **Auto-reconnect**: robots paired previously are re-attached on page load
+  where the browser allows it (never calls `requestDevice` without a gesture);
+  otherwise the card shows Connect as before.
+- **Per-robot 5×5 face** on every card, showing that robot's connection state
+  and event pulses.
+- Per-connection BLE architecture: each robot's GATT write queue and pump are
+  its own — two robots can never interleave writes. One physical controller
+  drives exactly one robot; assignments are exclusive in both directions.
+- Robot disconnect handling: that slot goes inert (greyed, controls released)
+  and a notification names it; other robots keep playing.
+
+### Fixed
+- Nothing user-visible in this release; 2.2.0 is a feature release. All
+  existing single-robot behaviour is regression-tested unchanged (41 tests).
+
 ## [2.1.5] - 2026-12-07 — controller input pipeline fixed
 
 ### Fixed

@@ -572,11 +572,21 @@ export class Gamepad {
     showAltText = true;
     enableVibration = true;
 
-    constructor() {
-        this.stage = new CanvasStage("GamePad", document.querySelector(".gamepad-wrapper"));
+    /* Multi-robot (PLAN §4.4): interactive=false makes this a display-only
+     * gamepad - no touch/mouse/keyboard listeners, so a player canvas shows
+     * that slot's controller input without reacting to THIS device's touch.
+     * All other APIs (draw/setElementActive/setJoystickAxes/refreshLayout)
+     * work unchanged. */
+    interactive = true;
+
+    constructor(node, { interactive = true, stageId = "GamePad" } = {}) {
+        this.interactive = interactive;
+        const target = node || document.querySelector(".gamepad-wrapper");
+        this.stage = new CanvasStage(stageId, target);
+        if (!interactive) { this.stage.canvas.classList.add("in-grid"); }
         /* knob-motion probe for the stage's repaint loop (fast cadence) */
         this.stage.onKnobProbe = () => this._knobsMoving();
-        this.addEventListeners();
+        if (interactive) { this.addEventListeners(); }
     }
 
     /* Any joystick whose knob is not centred? */

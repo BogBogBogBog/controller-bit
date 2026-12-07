@@ -4,7 +4,11 @@
  *
  * Events emitted: { id: <BLE control id like "A"|"3">, action: "touchstart"|"touchend" }
  *
- * v2 semantics:
+ * Multi-robot (PLAN §4.6): accepts an optional `getBinding(kind, key)`
+ * injection so each slot resolves bindings from ITS OWN profile. Defaults
+ * preserve v2.1.5 behaviour (global active profile) - single mode unchanged.
+ *
+ * Semantics:
  *  - BUTTON_MAP is physicalIdx -> controlId, 1:1. Press -> DOWN, release -> UP.
  *  - DIRECTION_MAP is sector -> control ids; a diagonal fires both members.
  *  - capture mode (rebind): the next NEW physical press calls back with the
@@ -13,7 +17,14 @@
  */
 import { getControlForButton, getDirectionControls } from "./bindings.js";
 
-export function createExternalInput({ emit, setVisual, setStick }) {
+export function createExternalInput({ emit, setVisual, setStick, getBinding } = {}) {
+    /* default resolvers: global active profile (single mode = v2.1.5) */
+    const resolveButton = getBinding
+        ? (physicalIdx) => getBinding("button", physicalIdx)
+        : getControlForButton;
+    const resolveSector = getBinding
+        ? (sector) => getBinding("direction", sector) || []
+        : getDirectionControls;
     const held = new Set();       // control ids currently held by controller
     let currentSector = null;     // stick sector currently applied
     let lastPhysicalDown = {};    // physical index -> bool snapshot
@@ -50,7 +61,7 @@ export function createExternalInput({ emit, setVisual, setStick }) {
             const now = !!physicalDown[idx];
             const before = !!lastPhysicalDown[idx];
             if (now === before) { continue; }
-            const controlId = getControlForButton(Number(idx));
+            const controlId = resolveButton(Number(idx));
             if (!controlId) { continue; }
             fire(controlId, now ? "touchstart" : "touchend");
         }
@@ -60,8 +71,8 @@ export function createExternalInput({ emit, setVisual, setStick }) {
     function handleStick(sample) {
         const newSector = sample.direction; // hysteresis-filtered (controller.js)
         if (newSector === currentSector) { return; }
-        const oldControls = getDirectionControls(currentSector);
-        const newControls = getDirectionControls(newSector);
+        const oldControls = resolveSector(currentSector);
+        const newControls = resolveSector(newSector);
         // leave the old sector first so a diagonal->cardinal move sends UP
         // for exactly the controls that stop being held (PLAN 4.6)
         for (const id of oldControls) {
@@ -91,7 +102,7 @@ export function createExternalInput({ emit, setVisual, setStick }) {
         releaseAll() {
             for (const id of [...held]) { fire(id, "touchend"); }
             if (currentSector) {
-                for (const id of getDirectionControls(currentSector)) { fire(id, "touchend"); }
+                for (const id of resolveSector(currentSector)) { fire(id, "touchend"); }
                 currentSector = null;
             }
             lastPhysicalDown = {};

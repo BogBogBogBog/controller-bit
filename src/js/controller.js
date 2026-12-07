@@ -104,6 +104,45 @@ export function setNintendoSwap(v) {
     try { localStorage.setItem(NINTENDO_KEY, v ? "true" : "false"); } catch (e) { /* ignore */ }
 }
 
+/* --------------------------------------------------- per-player settings
+ * Multi-robot (PLAN 2.2.0 §4.5): rumble / Nintendo swap / deadzone can be
+ * overridden per slot under `playerSettings:<slotId>`. Single mode never
+ * writes these keys - the global values above remain the only source. */
+function playerSetting(slotId, key, fallbackReader) {
+    try {
+        const raw = JSON.parse(localStorage.getItem(`playerSettings:${slotId}`) || "{}");
+        if (raw && Object.prototype.hasOwnProperty.call(raw, key)) { return raw[key]; }
+    } catch (e) { /* corrupt: fall back */ }
+    return fallbackReader();
+}
+
+function setPlayerSetting(slotId, key, value) {
+    try {
+        const raw = JSON.parse(localStorage.getItem(`playerSettings:${slotId}`) || "{}");
+        raw[key] = value;
+        localStorage.setItem(`playerSettings:${slotId}`, JSON.stringify(raw));
+    } catch (e) { /* ignore */ }
+}
+
+export function getDeadzoneForSlot(slotId) {
+    return playerSetting(slotId, "deadzone", getDeadzone);
+}
+export function setDeadzoneForSlot(slotId, v) {
+    setPlayerSetting(slotId, "deadzone", v);
+}
+export function getRumbleForSlot(slotId) {
+    return playerSetting(slotId, "rumble", getRumbleEnabled);
+}
+export function setRumbleForSlot(slotId, v) {
+    setPlayerSetting(slotId, "rumble", v);
+}
+export function getNintendoForSlot(slotId) {
+    return playerSetting(slotId, "nintendo", getNintendoSwap);
+}
+export function setNintendoForSlot(slotId, v) {
+    setPlayerSetting(slotId, "nintendo", v);
+}
+
 /* ------------------------------------------------------------------- state */
 
 const state = {
@@ -185,72 +224,151 @@ export function rumble(durationMs = 5, strength = 0.5) {
 
 /* ------------------------------------------------------------------- poll */
 
+/* Multi-robot (PLAN 2.2.0 §4.5): per-pad state lives in perPadState, keyed by
+ * gamepad index. Single mode uses exactly one entry (index -> activeIndex). */
+const perPadState = {};
+
+function padStateFor(index) {
+    if (!perPadState[index]) {
+        perPadState[index] = {
+            lastDirection: null,
+            pendingDirection: null,
+            pendingCount: 0,
+            lastButtons: {},
+        };
+    }
+    return perPadState[index];
+}
+
+/* Multi-robot: gamepad index -> slotId. Single mode stores index -> "single". */
+state.assignments = new Map();
+
+export function assignPad(gamepadIndex, slotId) {
+    const idx = Number(gamepadIndex);
+    /* E1: a pad drives exactly one robot - clear any other slot holding it */
+    for (const [existingIdx, existingSlot] of [...state.assignments]) {
+        if (existingIdx === idx && existingSlot !== slotId) { state.assignments.delete(existingIdx); }
+    }
+    /* E2: a robot is driven by exactly one pad - clear any other pad on it */
+    for (const [existingIdx, existingSlot] of [...state.assignments]) {
+        if (existingSlot === slotId && existingIdx !== idx) { state.assignments.delete(existingIdx); }
+    }
+    state.assignments.set(idx, slotId);
+    padStateFor(idx);
+    if (state.onGamepadsChanged) { state.onGamepadsChanged(connectedList()); }
+}
+
+export function unassignSlot(slotId) {
+    let removed = false;
+    for (const [existingIdx, existingSlot] of [...state.assignments]) {
+        if (existingSlot === slotId) { state.assignments.delete(existingIdx); delete perPadState[existingIdx]; removed = true; }
+    }
+    if (removed && state.onGamepadsChanged) { state.onGamepadsChanged(connectedList()); }
+    return removed;
+}
+
+export function listPads() {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    const out = [];
+    for (const p of pads) {
+        if (p) { out.push({ index: p.index, id: p.id, assignedSlot: state.assignments.get(p.index) || null }); }
+    }
+    return out;
+}
+
+/* Per-slot sample handler (multi mode): fn(slotId, sample). Single mode keeps
+ * onSample(sample) exactly as v2.1.5. */
+export function setSampleHandler(fn) { state.onSlotSample = fn; }
+
+/* Shared poll body: builds a sample for one pad. State (hysteresis, button
+ * tracking) is per pad so two pads never fight over pendingCount. */
+function samplePad(pad, dz, nintendo) {
+    const ps = padStateFor(pad.index);
+    const pressed = [];
+    for (let i = 0; i < pad.buttons.length; i++) {
+        const isDown = pad.buttons[i] && (pad.buttons[i].pressed || pad.buttons[i].value > 0.5);
+        const logical = swappedIndex(i, nintendo);
+        ps.lastButtons[logical] = isDown || ps.lastButtons[logical] || false;
+        if (isDown) { pressed.push(logical); }
+    }
+    const physicalDown = {};
+    for (let i = 0; i < pad.buttons.length; i++) {
+        physicalDown[i] = !!(pad.buttons[i] && (pad.buttons[i].pressed || pad.buttons[i].value > 0.5));
+    }
+
+    const ax = pad.axes && pad.axes.length > 1 ? pad.axes[0] : 0;
+    const ay = pad.axes && pad.axes.length > 1 ? pad.axes[1] : 0;
+    const dir = directionOf(ax, ay, dz);
+    if (dir !== ps.lastDirection) {
+        if (dir === ps.pendingDirection) {
+            ps.pendingCount++;
+        } else {
+            ps.pendingDirection = dir;
+            ps.pendingCount = 1;
+        }
+        if (ps.pendingCount >= 2 || dir === null) {
+            ps.lastDirection = dir;
+            ps.pendingDirection = null;
+            ps.pendingCount = 0;
+        }
+    } else {
+        ps.pendingDirection = null;
+        ps.pendingCount = 0;
+    }
+
+    return {
+        pad,
+        deadzone: dz,
+        physicalDown,
+        pressedLogical: pressed,
+        direction: ps.lastDirection,
+        rawDirection: dir,
+        axes: { x: ax, y: ay },
+    };
+}
+
 function poll() {
     if (!state.running) { return; }
     /* Some platforms don't report a connected pad until its first button
      * press, so keep trying to claim one (FIX.md #10) instead of only
-     * checking at start()/gamepadconnected. */
+     * checking at start()/gamepaddisconnected. */
     if (state.activeIndex === null) { chooseActive(); }
-    const pad = activeGamepad();
-    if (pad) {
-        const dz = getDeadzone();
-        const nintendo = getNintendoSwap();
 
-        /* buttons -> sample */
-        const pressed = [];
-        for (let i = 0; i < pad.buttons.length; i++) {
-            const isDown = pad.buttons[i] && (pad.buttons[i].pressed || pad.buttons[i].value > 0.5);
-            const logical = swappedIndex(i, nintendo);
-            state.lastButtons[logical] = isDown || state.lastButtons[logical] || false;
-            if (isDown) { pressed.push(logical); }
-        }
-        // release detection needs physical tracking; do it per physical index
-        const physicalDown = {};
-        for (let i = 0; i < pad.buttons.length; i++) {
-            physicalDown[i] = !!(pad.buttons[i] && (pad.buttons[i].pressed || pad.buttons[i].value > 0.5));
-        }
-
-        /* axes -> direction with hysteresis (PLAN 4.5) */
-        const ax = pad.axes && pad.axes.length > 1 ? pad.axes[0] : 0;
-        const ay = pad.axes && pad.axes.length > 1 ? pad.axes[1] : 0;
-        const dir = directionOf(ax, ay, dz);
-        if (dir !== state.lastDirection) {
-            if (dir === state.pendingDirection) {
-                state.pendingCount++;
-            } else {
-                state.pendingDirection = dir;
-                state.pendingCount = 1;
-            }
-            // accept after 2 consecutive polls in the new sector, or when the
-            // raw angle is far from any boundary (directionOf already snaps,
-            // so consecutive-poll rule is the practical filter)
-            if (state.pendingCount >= 2 || dir === null) {
-                state.lastDirection = dir;
-                state.pendingDirection = null;
-                state.pendingCount = 0;
-            }
-        } else {
-            state.pendingDirection = null;
-            state.pendingCount = 0;
-        }
-
-        if (state.onSample) {
+    if (state.onSlotSample) {
+        /* multi mode: poll every assigned pad, each against its own state and
+         * its own per-player settings */
+        const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+        for (const [idx, slotId] of state.assignments) {
+            const pad = pads[idx];
+            if (!pad) { continue; }
+            const dz = getDeadzoneForSlot(slotId);
+            const nintendo = getNintendoForSlot(slotId);
+            const sample = samplePad(pad, dz, nintendo);
             /* A throw in the consumer must never kill the poll loop - that
-             * was the "controller pairs but no input" failure: one TypeError
-             * in the sample callback stopped requestAnimationFrame(poll)
-             * forever while gamepadconnected kept the device list alive. */
+             * was the "controller pairs but no input" failure. */
             try {
-                state.onSample({
-                    pad,
-                    deadzone: dz,
-                    physicalDown,
-                    pressedLogical: pressed,
-                    direction: state.lastDirection,
-                    rawDirection: dir,
-                    axes: { x: ax, y: ay },
-                });
+                state.onSlotSample(slotId, sample);
             } catch (e) {
-                console.error("controller sample handler failed:", e);
+                console.error(`controller sample handler failed (slot ${slotId}):`, e);
+            }
+        }
+    } else {
+        /* single mode: exactly the v2.1.5 behaviour */
+        const pad = activeGamepad();
+        if (pad) {
+            const dz = getDeadzone();
+            const nintendo = getNintendoSwap();
+            const sample = samplePad(pad, dz, nintendo);
+            if (state.onSample) {
+                /* A throw in the consumer must never kill the poll loop - that
+                 * was the "controller pairs but no input" failure: one TypeError
+                 * in the sample callback stopped requestAnimationFrame(poll)
+                 * forever while gamepadconnected kept the device list alive. */
+                try {
+                    state.onSample(sample);
+                } catch (e) {
+                    console.error("controller sample handler failed:", e);
+                }
             }
         }
     }

@@ -43,18 +43,23 @@ export const MESEvents = {
     MES_DPAD_BUTTON_4_UP:   16
 }
 
+/* Multi-robot (PLAN 2.2.0 §4.1): the GATT queue is PER CONNECTION, not
+ * static. A static queue interleaved writes from two robots into whichever
+ * characteristic popped first. Each BluetoothService subtree (EventService /
+ * UartService of one connection) now owns its own queue and its own pump. */
 class BluetoothService {
-    static gattEventQueue = [];
+    gattEventQueue = [];
     SERVICE_UUID = null;
+    pumpInterval = null;
 
-    static doGattEvent() {
+    doGattEvent() {
         /* FIFO shift (was pop/LIFO: rapid taps reached the micro:bit in
          * reverse order, leaving stuck buttons - FIX.md #1). The queued
          * write may reject if the device vanished; swallow it so dead
          * writes don't storm the console with unhandled rejections
          * (FIX.md #2). */
-        if (BluetoothService.gattEventQueue.length === 0) { return; }
-        const job = BluetoothService.gattEventQueue.shift();
+        if (this.gattEventQueue.length === 0) { return; }
+        const job = this.gattEventQueue.shift();
         Promise.resolve()
             .then(job)
             .catch((e) => console.debug("GATT write dropped:", e && e.message));
@@ -62,8 +67,30 @@ class BluetoothService {
 
     /* Drop everything queued - called when the device disconnects, so a
      * dead characteristic never replays stale button states on reconnect. */
-    static flushGattEventQueue() {
-        BluetoothService.gattEventQueue.length = 0;
+    flushGattEventQueue() {
+        this.gattEventQueue.length = 0;
+    }
+
+    /* Per-connection pump (was one global setInterval). Starts on connect,
+     * cleared on disconnect - no cross-traffic between robots. */
+    startPump() {
+        if (this.pumpInterval) { return; }
+        this.pumpInterval = setInterval(() => {
+            if (!this.isConnected()) {
+                clearInterval(this.pumpInterval);
+                this.pumpInterval = null;
+                return;
+            }
+            this.doGattEvent();
+        }, 40);
+    }
+
+    stopPump() {
+        if (this.pumpInterval) {
+            clearInterval(this.pumpInterval);
+            this.pumpInterval = null;
+        }
+        this.flushGattEventQueue();
     }
 }
 
@@ -80,7 +107,8 @@ class EventService extends BluetoothService {
     }
 
     sendEvent(event_type, event_value) {
-        BluetoothService.gattEventQueue.push(() => {
+        /* instance queue: this write goes to THIS connection's robot only */
+        this.gattEventQueue.push(() => {
             this.ubitEvent.writeValue(
                 new Uint16Array([event_type, event_value])
             );
@@ -159,25 +187,35 @@ export class uBitBLE {
     uartServiceAvailable = false;
     uartTxHandlers = [];
     device;
+    /* Multi-robot (PLAN 2.2.0 §4.1): each connection carries its identity so
+     * callbacks can be routed back to the owning slot. Single mode ignores
+     * the extra argument (existing callers take no parameters). */
+    slotId = null;
 
-    constructor() {
+    constructor(slotId = null) {
+        this.slotId = slotId;
         this.onConnectCallback = [];
         this.onDisconnectCallback = [];
-        this.pushInterval = setInterval(BluetoothService.doGattEvent, 40);
+        /* the pump starts per connection (searchDevice), not per instance -
+         * one fewer timer per disconnected slot */
     }
 
     #onDisconnect(e) {
         console.debug("Device disconnected", e);
-        BluetoothService.flushGattEventQueue();
+        /* flush + stop THIS connection's queue and pump only */
+        if (this.eventService) { this.eventService.stopPump(); }
+        if (this.uartService) { this.uartService.stopPump(); }
         for (let i = 0; i < this.onDisconnectCallback.length; i++) {
-            this.onDisconnectCallback[i]();
+            this.onDisconnectCallback[i](this.slotId);
         }
     }
 
     #onConnect() {
         console.debug("Device connected");
+        /* start THIS connection's queue pump */
+        if (this.eventService) { this.eventService.startPump(); }
         for (let i = 0; i < this.onConnectCallback.length; i++) {
-            this.onConnectCallback[i]();
+            this.onConnectCallback[i](this.slotId);
         }
     }
 
