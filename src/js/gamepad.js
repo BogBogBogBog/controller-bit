@@ -78,8 +78,12 @@ class CanvasStage {
      * instead of waiting out a pending idle timer (up to 250 ms - the
      * reported "pressed animation doesn't follow the action"). */
     notifyActivity(delta) {
+        const was = this._activeCount;
         this._activeCount = Math.max(0, this._activeCount + delta);
-        if (this._activeCount > 0) { this.scheduleFrame(); }
+        /* kick a frame on BOTH press and release: on release the count drops
+         * to 0, but the pressAnim ease is mid-flight and must not freeze on
+         * a pending idle timer (that was the laggy "pop back"). */
+        if (this._activeCount > 0 || was > 0) { this.scheduleFrame(); }
     }
 
     /* Orientation probe (W6): shared by layout selection. */
@@ -598,11 +602,12 @@ export class Gamepad {
     /* Any joystick whose knob is not centred? */
     /* Anything animating? Joystick knobs mid-move OR button press eases
      * mid-flight (pressAnim in (0,1)) - keeps the rAF cadence until the
-     * ease settles, then the loop drops back to idle. */
+     * ease settles, then the loop drops back to idle. Also treat a press
+     * that has settled at 1 while isActive as busy-free (steady hold). */
     _knobsMoving() {
         for (const el of this.registeredElements) {
             if (el instanceof GamepadJoystick && (el.mouseX !== 0 || el.mouseY !== 0)) { return true; }
-            if (el.pressAnim !== undefined && el.pressAnim > 0 && el.pressAnim < 1) { return true; }
+            if (el.pressAnim > 0 && el.pressAnim < 1) { return true; }
         }
         return false;
     }

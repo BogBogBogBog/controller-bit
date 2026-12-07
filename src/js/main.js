@@ -13,6 +13,12 @@ import * as layouteditor from './layouteditor.js';
 /* aliases used by the settings UI below */
 const DIRECTION_ROWS_SAFE = ["up", "down", "left", "right", "upleft", "upright", "downleft", "downright"];
 
+/* Build marker: the first debugging question is "which build am I running?"
+ * Log it loudly and stamp it on <html> so it survives caching confusion. */
+const BUILD_VERSION = document.querySelector(".app-info .version")?.textContent.trim() || "unknown";
+console.log(`%c controller-bit ${BUILD_VERSION} `, "background:#60a5fa;color:#0b1220;font-weight:bold;border-radius:4px");
+document.documentElement.dataset.build = BUILD_VERSION;
+
 /* Attempt to install service worker */
 let sw = "service-worker.js";
 if (navigator.serviceWorker) {

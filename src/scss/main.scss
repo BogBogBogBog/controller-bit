@@ -26,10 +26,13 @@ body {
         font-weight: 500;
     }
 
+    /* readable on purpose: the first debugging question is always
+     * "which build am I actually running?" */
     .version {
         display: block;
-        font-size: 10px;
-        color: var(--fg-base);
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--accent);
     }
 }
 
