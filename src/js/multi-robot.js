@@ -28,7 +28,6 @@ import {
     getNintendoForSlot, setNintendoForSlot,
     listPads,
 } from "./controller.js";
-import { LAYOUT_OPTIONS } from "./layouts.js";
 import { notif_info, notif_warn } from "./notification.js";
 
 /* ------------------------------------------------------ profile helpers */
@@ -109,24 +108,10 @@ function renderCard(slot) {
         slot.connected ? (slot.controllerIndex !== null ? `Controller ${slot.controllerIndex + 1}` : "No pad") : "—"));
     body.appendChild(faceCol);
 
-    /* column 2: layout, controller, profile+delete - stacked */
+    /* column 2: controller, profile+delete - stacked.
+     * NO layout dropdown (user: pointless in multi mode - the pad panel is
+     * not a touch layout, so per-player layouts mean nothing here). */
     const ctrlCol = el("div", "robot-card-col");
-
-    const layoutRow = el("div", "robot-card-layout");
-    layoutRow.appendChild(el("span", "robot-card-label", "Layout"));
-    const layoutSel = el("select", "robot-layout-select");
-    for (const opt of LAYOUT_OPTIONS) {
-        const o = document.createElement("option");
-        o.value = opt.value; o.textContent = opt.label;
-        layoutSel.appendChild(o);
-    }
-    layoutSel.value = slot.layoutId;
-    layoutSel.addEventListener("change", () => {
-        slot.layoutId = layoutSel.value;
-        if (slot.display) { slot.display.setGamepadLayout(slot.layoutId); }
-    });
-    layoutRow.appendChild(layoutSel);
-    ctrlCol.appendChild(layoutRow);
 
     /* per-card CONTROLLER selector (user request): pick which physical pad
      * drives this robot. Exclusive both ways - choosing a pad here releases
@@ -494,6 +479,9 @@ export function initMultiRobot(singleUbit) {
     /* remember slots for the next page load */
     onSlotsChanged(saveSlotsForReconnect);
     window.addEventListener("beforeunload", saveSlotsForReconnect);
+
+    /* strip navigation: scroll wheel + phone swipe (user request) */
+    enableStripNavigation();
 }
 
 /** Toggle OFF: hide the multi UI, stop per-slot routing, keep connections (E11). */
@@ -507,4 +495,55 @@ export function teardownMultiRobot() {
     document.documentElement.style.setProperty("--robot-bar-h", "0px");
     saveSlotsForReconnect();
     rendered = false;
+}
+
+/* ------------------------------------------------------- strip navigation */
+
+let stripNavInstalled = false;
+
+/**
+ * Make the card strip navigable:
+ *  - mouse WHEEL scrolls it sideways (vertical wheel input maps to cards)
+ *  - phone SWIPE drags the strip directly (pointer events, works with touch)
+ * The strip is overflow-x:auto already; this adds the input paths the
+ * browser does not provide by default (vertical wheel -> horizontal scroll,
+ * and touch-drag on non-scrollable children).
+ */
+function enableStripNavigation() {
+    if (stripNavInstalled) { return; }
+    stripNavInstalled = true;
+    const grid = document.getElementById("robot-grid");
+    if (!grid) { return; }
+
+    /* vertical wheel -> horizontal card scrolling (like a normal web app's
+     * horizontal carousels). Horizontal wheel/trackpad input passes through. */
+    grid.addEventListener("wheel", (e) => {
+        if (grid.scrollWidth <= grid.clientWidth) { return; } // nothing to scroll
+        if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { return; } // already horizontal
+        grid.scrollLeft += e.deltaY;
+        e.preventDefault();
+    }, { passive: false });
+
+    /* touch swipe: the cards contain selects/text; a raw drag on them does
+     * not scroll. Track touchmove and drive scrollLeft manually once the
+     * gesture is clearly horizontal (so vertical page scroll still works). */
+    let touchX = null;
+    let touchStartScroll = 0;
+    grid.addEventListener("touchstart", (e) => {
+        if (grid.scrollWidth <= grid.clientWidth) { return; }
+        touchX = e.touches[0].clientX;
+        touchStartScroll = grid.scrollLeft;
+    }, { passive: true });
+    grid.addEventListener("touchmove", (e) => {
+        if (touchX === null) { return; }
+        const x = e.touches[0].clientX;
+        const dx = x - touchX;
+        /* only take over when the gesture is predominantly horizontal */
+        if (Math.abs(dx) < 12) { return; }
+        grid.scrollLeft = touchStartScroll - dx;
+        e.preventDefault();
+    }, { passive: false });
+    const endTouch = () => { touchX = null; };
+    grid.addEventListener("touchend", endTouch, { passive: true });
+    grid.addEventListener("touchcancel", endTouch, { passive: true });
 }
