@@ -20,9 +20,9 @@ import { createUbitFace } from "./ubitface.js";
 import { createExternalInput } from "./external-input.js";
 import * as controller from "./controller.js";
 import {
-    listProfiles, getProfileForSlot, setProfileForSlot,
-} from "./profiles.js";
-import {
+    listProfiles, getProfileForSlot, setProfileForSlot, deleteProfile,
+    controlForButton, controlsForDirection,
+} from "./profiles.js";import {
     getDeadzoneForSlot, setDeadzoneForSlot,
     getRumbleForSlot, setRumbleForSlot,
     getNintendoForSlot, setNintendoForSlot,
@@ -30,6 +30,8 @@ import {
 } from "./controller.js";
 import { LAYOUT_OPTIONS } from "./layouts.js";
 import { notif_info, notif_warn } from "./notification.js";
+
+/* ------------------------------------------------------ profile helpers */
 
 const MODE_KEY = "multiRobotMode";
 const SLOTS_BACKUP_KEY = "multiRobotSavedSlots"; // for auto-reconnect (E3)
@@ -127,6 +129,45 @@ function renderCard(slot) {
     card.appendChild(pressedLine);
     slot.pressedLine = pressedLine;
 
+    /* per-card controls: profile picker + delete (user request) */
+    const profileRow = el("div", "robot-card-profile");
+    profileRow.appendChild(el("span", "robot-card-label", "Profile"));
+    const profSel = el("select", "robot-profile-select");
+    for (const name of listProfiles()) {
+        const o = document.createElement("option");
+        o.value = name; o.textContent = name;
+        profSel.appendChild(o);
+    }
+    profSel.value = getProfileForSlot(slot.id);
+    profSel.addEventListener("change", () => {
+        setProfileForSlot(slot.id, profSel.value);
+        notif_info(`${slot.name} now uses profile "${profSel.value}".`);
+    });
+    profileRow.appendChild(profSel);
+    const delBtn = el("button", "robot-profile-delete", "Delete");
+    delBtn.type = "button";
+    delBtn.title = "Delete this profile";
+    delBtn.addEventListener("click", () => {
+        if (deleteProfile(profSel.value)) {
+            notif_info(`Profile "${profSel.value}" deleted.`);
+            renderAll(); // rebuild selects
+        } else {
+            notif_warn("Cannot delete the last remaining profile.");
+        }
+    });
+    profileRow.appendChild(delBtn);
+    card.appendChild(profileRow);
+
+    /* remove robot card */
+    const removeRow = el("div", "robot-card-remove");
+    const rmBtn = el("button", "robot-remove-btn", "Remove robot");
+    rmBtn.type = "button";
+    rmBtn.addEventListener("click", () => {
+        removeSlot(slot.id);
+    });
+    removeRow.appendChild(rmBtn);
+    card.appendChild(removeRow);
+
     return card;
 }
 
@@ -142,6 +183,14 @@ function renderGridCell(slot) {
     const display = new Gamepad(cell, { interactive: false, stageId: `display-${slot.id}` });
     display.setGamepadLayout(slot.layoutId);
     slot.display = display;
+    /* a grid cell resizes without a window resize event - observe it so the
+     * canvas fills the max cell height and keeps its aspect on scroll (user
+     * request: "display screen scale on max screen height") */
+    if (typeof ResizeObserver !== "undefined") {
+        const ro = new ResizeObserver(() => display.stage.resize());
+        ro.observe(cell);
+        slot._cellObserver = ro;
+    }
     return cell;
 }
 
@@ -164,7 +213,6 @@ function wireSlotInput(slot) {
         },
         getBinding: (kind, key) => {
             const prof = getProfileForSlot(slot.id);
-            const { controlForButton, controlsForDirection } = profilesApi();
             return kind === "button" ? controlForButton(prof, key) : controlsForDirection(prof, key);
         },
     });
@@ -173,22 +221,6 @@ function wireSlotInput(slot) {
     const free = pads.find((p) => !p.assignedSlot);
     if (free) { controller.assignPad(free.index, slot.id); slot.controllerIndex = free.index; }
 }
-
-/* lazy import to avoid a cycle: profiles.js <- multi-robot.js is fine, but
- * controlForButton lives in profiles.js; keep one reference. */
-let _profilesApi = null;
-function profilesApi() {
-    if (!_profilesApi) {
-        _profilesApi = require0();
-    }
-    return _profilesApi;
-}
-function require0() {
-    /* esbuild resolves this static import at build time; hoisted below via
-     * the import statement at the top of the file list. */
-    return { controlForButton: controlForButtonRef, controlsForDirection: controlsForDirectionRef };
-}
-import { controlForButton as controlForButtonRef, controlsForDirection as controlsForDirectionRef } from "./profiles.js";
 
 /* ------------------------------------------------------------ main render */
 

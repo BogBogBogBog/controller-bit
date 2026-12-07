@@ -110,7 +110,10 @@ button:active {
     top: 8px;
     right: max(env(safe-area-inset-right, 12px), 12px);
     font-size: 1.2em;
-    z-index: 10;
+    /* must sit above EVERYTHING except the settings dialog itself (50):
+     * in multi-robot mode the robot bar (30) and grid (25) cover the whole
+     * screen and buried this button at z-index 10 (user-reported). */
+    z-index: 45;
     transition: color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
 
     &:active { transform: scale(0.95); }
