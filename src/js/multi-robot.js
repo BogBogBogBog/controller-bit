@@ -222,7 +222,17 @@ function wireSlotInput(slot) {
     if (free) { controller.assignPad(free.index, slot.id); slot.controllerIndex = free.index; }
 }
 
-/* ------------------------------------------------------------ main render */
+/* ------------------------------------------------------- layout sync */
+
+/* the cards bar height varies with content; expose it as a CSS var so the
+ * canvas grid starts exactly below it (no overlap, no wasted space) */
+function syncBarHeight() {
+    const bar = document.getElementById("robot-bar");
+    if (!bar) { return; }
+    document.documentElement.style.setProperty("--robot-bar-h", bar.offsetHeight + "px");
+}
+
+/* ------------------------------------------------------- per-player settings */
 
 let rendered = false;
 
@@ -230,6 +240,54 @@ function renderAll() {
     const bar = document.getElementById("robot-bar");
     const grid = document.getElementById("robot-grid");
     if (!bar || !grid) { return; }
+    syncBarHeight();
+    /* per-player settings section inside the settings dialog (PLAN §4.8) */
+    const playersEl = document.getElementById("multi-robot-players");
+    if (playersEl) {
+        playersEl.innerHTML = "";
+        for (const slot of allSlots()) {
+            const row = el("div", "player-settings-row");
+            row.appendChild(el("span", "player-name", slot.name));
+
+            /* rumble per player */
+            const rumbleLabel = el("label", "form-control form-cb player-cb");
+            const rumbleCb = document.createElement("input");
+            rumbleCb.type = "checkbox";
+            rumbleCb.checked = getRumbleForSlot(slot.id);
+            rumbleCb.addEventListener("change", () => setRumbleForSlot(slot.id, rumbleCb.checked));
+            rumbleLabel.appendChild(rumbleCb);
+            rumbleLabel.appendChild(el("span", null, "Rumble"));
+            row.appendChild(rumbleLabel);
+
+            /* Nintendo swap per player */
+            const ninLabel = el("label", "form-control form-cb player-cb");
+            const ninCb = document.createElement("input");
+            ninCb.type = "checkbox";
+            ninCb.checked = getNintendoForSlot(slot.id);
+            ninCb.addEventListener("change", () => setNintendoForSlot(slot.id, ninCb.checked));
+            ninLabel.appendChild(ninCb);
+            ninLabel.appendChild(el("span", null, "Nintendo"));
+            row.appendChild(ninLabel);
+
+            /* deadzone per player */
+            const dzWrap = el("div", "player-dz");
+            dzWrap.appendChild(el("span", "player-dz-label",
+                `Deadzone: ${Math.round(getDeadzoneForSlot(slot.id) * 100)}%`));
+            const dzSlider = document.createElement("input");
+            dzSlider.type = "range"; dzSlider.min = "5"; dzSlider.max = "50"; dzSlider.step = "1";
+            dzSlider.value = String(Math.round(getDeadzoneForSlot(slot.id) * 100));
+            const dzLabel = dzWrap.querySelector(".player-dz-label");
+            dzSlider.addEventListener("input", () => {
+                const pct = Number(dzSlider.value);
+                setDeadzoneForSlot(slot.id, pct / 100);
+                dzLabel.textContent = `Deadzone: ${pct}%`;
+            });
+            dzWrap.appendChild(dzSlider);
+            row.appendChild(dzWrap);
+
+            playersEl.appendChild(row);
+        }
+    }
 
     /* faces and displays hold DOM; rebuild cards, reuse displays by id */
     const existingDisplays = new Map(allSlots().filter((s) => s.display).map((s) => [s.id, s.display]));
@@ -279,6 +337,15 @@ function renderAll() {
 
 export function initMultiRobot(singleUbit) {
     document.body.classList.add("multi-robot");
+    /* hide the single-mode controller settings: they edit the global profile,
+     * which multi mode doesn't use (each player has their own) - keeping them
+     * visible confused the settings panel (user feedback) */
+    const ctrlSection = document.getElementById("section-controller");
+    if (ctrlSection) { ctrlSection.style.display = "none"; }
+    const playerSection = document.getElementById("multi-robot-players");
+    if (playerSection) { playerSection.style.display = "block"; }
+    syncBarHeight();
+    addEventListener("resize", syncBarHeight);
 
     /* E10: adopt an existing single-mode connection instead of dropping it */
     if (singleUbit && singleUbit.isConnected && singleUbit.isConnected()) {
@@ -349,6 +416,12 @@ export function initMultiRobot(singleUbit) {
 /** Toggle OFF: hide the multi UI, stop per-slot routing, keep connections (E11). */
 export function teardownMultiRobot() {
     document.body.classList.remove("multi-robot");
+    /* restore the single-mode controller settings section */
+    const ctrlSection = document.getElementById("section-controller");
+    if (ctrlSection) { ctrlSection.style.display = ""; }
+    const playerSection = document.getElementById("multi-robot-players");
+    if (playerSection) { playerSection.style.display = "none"; }
+    document.documentElement.style.setProperty("--robot-bar-h", "0px");
     saveSlotsForReconnect();
     rendered = false;
 }
