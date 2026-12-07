@@ -173,7 +173,25 @@ function connectedList() {
     return out;
 }
 
-export function onGamepadsChanged(cb) { state.onGamepadsChanged = cb; }
+export function onGamepadsChanged(cb) {
+    /* MULTI (2.4.2 regression fix): multiple subscribers, not one. main.js
+     * registers the single-mode list renderer and initMultiRobot registers
+     * the multi-mode auto-assign; the second registration used to OVERWRITE
+     * the first, so pads appearing after boot never reached multi mode. */
+    if (!state.onGamepadsChanged) { state.onGamepadsChanged = []; }
+    if (typeof state.onGamepadsChanged === "function") {
+        state.onGamepadsChanged = [state.onGamepadsChanged];
+    }
+    if (!state.onGamepadsChanged.includes(cb)) { state.onGamepadsChanged.push(cb); }
+}
+
+function fireGamepadsChanged() {
+    if (!state.onGamepadsChanged) { return; }
+    const subs = Array.isArray(state.onGamepadsChanged) ? state.onGamepadsChanged : [state.onGamepadsChanged];
+    for (const cb of subs) {
+        try { cb(connectedList()); } catch (e) { console.error("onGamepadsChanged handler failed:", e); }
+    }
+}
 
 function chooseActive() {
     if (state.activeIndex !== null) { return; } // first wins (PLAN 2.9)
@@ -181,15 +199,15 @@ function chooseActive() {
     for (const p of pads) {
         if (p) { state.activeIndex = p.index; break; }
     }
-    if (state.activeIndex !== null && state.onGamepadsChanged) {
-        state.onGamepadsChanged(connectedList());
+    if (state.activeIndex !== null) {
+        fireGamepadsChanged();
     }
 }
 
 function handleConnect(e) {
     state.gamepads[e.gamepad.index] = { id: e.gamepad.id, connected: true };
     chooseActive();
-    if (state.onGamepadsChanged) { state.onGamepadsChanged(connectedList()); }
+    fireGamepadsChanged();
 }
 
 function handleDisconnect(e) {
@@ -203,7 +221,7 @@ function handleDisconnect(e) {
         // allow the next connected pad to take over
         chooseActive();
     }
-    if (state.onGamepadsChanged) { state.onGamepadsChanged(connectedList()); }
+    fireGamepadsChanged();
 }
 
 /**
@@ -255,7 +273,7 @@ export function assignPad(gamepadIndex, slotId) {
     }
     state.assignments.set(idx, slotId);
     padStateFor(idx);
-    if (state.onGamepadsChanged) { state.onGamepadsChanged(connectedList()); }
+    fireGamepadsChanged();
 }
 
 export function unassignSlot(slotId) {
@@ -263,7 +281,7 @@ export function unassignSlot(slotId) {
     for (const [existingIdx, existingSlot] of [...state.assignments]) {
         if (existingSlot === slotId) { state.assignments.delete(existingIdx); delete perPadState[existingIdx]; removed = true; }
     }
-    if (removed && state.onGamepadsChanged) { state.onGamepadsChanged(connectedList()); }
+    if (removed) { fireGamepadsChanged(); }
     return removed;
 }
 
@@ -392,7 +410,7 @@ export function start(onSample) {
         chooseActive();
         state.rafId = requestAnimationFrame(poll);
     }
-    if (state.onGamepadsChanged) { state.onGamepadsChanged(connectedList()); }
+    fireGamepadsChanged();
     return true;
 }
 
