@@ -4791,7 +4791,10 @@ button:active {
   top: 8px;
   right: max(env(safe-area-inset-right, 12px), 12px);
   font-size: 1.2em;
-  z-index: 10;
+  /* must sit above EVERYTHING except the settings dialog itself (50):
+   * in multi-robot mode the robot bar (30) and grid (25) cover the whole
+   * screen and buried this button at z-index 10 (user-reported). */
+  z-index: 45;
   transition: color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
 }
 .settings-button:active {
@@ -5444,4 +5447,344 @@ canvas {
 }
 .onboarding .onboarding-card .onboard-dots span.on {
   background-color: var(--accent);
+}
+
+/* ==========================================================================
+ * Multi-Robot mode (PLAN 2.2.0, redesigned per user feedback)
+ *
+ * Final layout:
+ *   - the CARD is the UI: one full-height FLOATING card per robot
+ *   - the card is 1/3 of the screen width, centred, with big rounded
+ *     corners, a deeper background and a drop shadow so it reads as a
+ *     real floating surface
+ *   - robots are reached by scrolling sideways
+ *   - each card scrolls internally so controls never get cut off
+ *   - no touch canvas and no big button panel: a compact chips row shows
+ *     which micro:bit buttons the player's controller is pressing
+ * ========================================================================== */
+/* slim top strip: only the Add-robot button (+ room for the settings gear) */
+.robot-bar {
+  display: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding: 10px 130px 10px 12px;
+  z-index: 30;
+  justify-content: flex-end;
+  pointer-events: none; /* click-through except the button */
+}
+
+body.multi-robot .robot-bar:not([hidden]) {
+  display: flex;
+}
+
+body.multi-robot .robot-bar .robot-add-btn {
+  pointer-events: auto;
+}
+
+.robot-add-btn {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border: none;
+  border-radius: 8px;
+  padding: 9px 18px;
+  font-size: 13px;
+  font-family: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.robot-add-btn:active {
+  transform: scale(0.97);
+}
+
+/* one screen per robot, sideways strip - cards sit SIDE BY SIDE like save
+ * slots. Uses the browser's NORMAL scroll bar (user request: "just a normal
+ * one") - no custom track, no smooth scrolling, no snap. */
+.robot-grid {
+  display: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 44px; /* above the status line */
+  z-index: 25;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background-color: var(--bg-base);
+  /* horizontal strip: every card keeps its own column, never wraps */
+  flex-flow: row nowrap;
+  align-items: stretch;
+  gap: 16px;
+  padding: 0 24px;
+  box-sizing: border-box;
+  /* plain, non-smooth, non-snapping scrolling like any normal web page */
+  scroll-behavior: auto;
+  scroll-snap-type: none;
+  /* the standard native scrollbar, visible */
+  scrollbar-width: auto;
+  scrollbar-color: var(--hairline) var(--bg-z1);
+}
+.robot-grid::-webkit-scrollbar {
+  height: 12px;
+}
+.robot-grid::-webkit-scrollbar-track {
+  background: var(--bg-z1);
+}
+.robot-grid::-webkit-scrollbar-thumb {
+  background: var(--hairline);
+  border-radius: 6px;
+}
+
+body.multi-robot .robot-grid:not([hidden]) {
+  display: flex;
+}
+
+.robot-grid-cell {
+  position: relative;
+  flex: 0 0 auto; /* never shrink: cards stay side by side */
+  width: 33vw;
+  min-width: 340px;
+  max-width: 560px;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  padding: 56px 0 24px;
+  box-sizing: border-box;
+  background-color: transparent;
+  /* no snap: plain scrolling like a normal page */
+  /* a disconnected robot is dimmed ONLY slightly - it must stay readable
+   * (user: "it looks like it has been greyed out") */
+}
+.robot-grid-cell.inert .robot-card-full {
+  opacity: 0.85;
+  border-color: var(--hairline);
+}
+
+/* ------------------------------------------------------------------ card */
+/* the floating card: fills its column, tall, rounded, deep background */
+.robot-card-full {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%; /* width comes from the cell column */
+  height: 100%;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 20px;
+  box-sizing: border-box;
+  border-radius: 22px;
+  /* deeper surface + shadow = it floats above the page */
+  background-color: var(--bg-z2);
+  border: 1px solid var(--hairline);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.28);
+  scrollbar-width: thin;
+}
+.robot-card-full::-webkit-scrollbar {
+  width: 6px;
+}
+.robot-card-full::-webkit-scrollbar-thumb {
+  background: var(--hairline);
+  border-radius: 3px;
+}
+
+.robot-card.inert {
+  opacity: 1;
+}
+.robot-card.connecting {
+  opacity: 0.7;
+}
+
+/* title: dot + name + connect */
+.robot-card-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--hairline);
+}
+.robot-card-title .robot-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+  background-color: var(--fg-base);
+  flex: 0 0 auto;
+}
+.robot-card-title .robot-dot.on {
+  background-color: var(--success);
+}
+.robot-card-title .robot-name {
+  cursor: pointer;
+  color: var(--fg-z1);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.robot-connect-btn,
+.robot-profile-delete,
+.robot-remove-btn {
+  background: var(--bg-base);
+  color: var(--fg-z1);
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  padding: 9px 16px;
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.robot-connect-btn:active,
+.robot-profile-delete:active,
+.robot-remove-btn:active {
+  transform: scale(0.97);
+}
+
+.robot-connect-btn {
+  margin-left: auto;
+}
+
+.robot-profile-delete {
+  color: var(--danger);
+}
+
+/* body: vertical stack, roomy */
+.robot-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.robot-card-mid {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 4px 0;
+}
+.robot-card-mid .robot-face {
+  transform: scale(1.1);
+  transform-origin: left center;
+}
+.robot-card-mid .robot-controller-line {
+  color: var(--fg-z1);
+  font-size: 14px;
+}
+
+.robot-card-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.robot-card-layout,
+.robot-card-profile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.robot-card-layout .robot-card-label,
+.robot-card-profile .robot-card-label {
+  color: var(--fg-base);
+  font-size: 13px;
+  white-space: nowrap;
+  min-width: 58px;
+}
+
+.robot-layout-select,
+.robot-profile-select,
+.robot-pad-select {
+  flex: 1;
+  background: var(--bg-base);
+  color: var(--fg-z1);
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  padding: 10px;
+  font-size: 14px;
+  font-family: inherit;
+  min-width: 0;
+}
+
+.robot-remove-btn {
+  width: 100%;
+  color: var(--danger);
+  background: transparent;
+  margin-top: 2px;
+}
+
+/* --------------------------------------------------- pressed chips row */
+.robot-chips {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 7px;
+}
+
+.robot-chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 46px;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--fg-base);
+  background-color: var(--bg-base);
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  opacity: 0.55;
+  transition: opacity var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+.robot-chip.down {
+  opacity: 1;
+  background-color: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+  transform: scale(0.94);
+}
+
+.robot-stick-line {
+  font-size: 13px;
+  color: var(--fg-z1);
+}
+
+.robot-pressed {
+  color: var(--accent);
+  font-size: 13px;
+  min-height: 16px;
+}
+
+/* ---- responsive: the 1/3 column only makes sense on wide screens ---- */
+@media (max-width: 1100px) {
+  .robot-grid-cell {
+    width: 46vw;
+  }
+}
+@media (max-width: 760px) {
+  .robot-grid {
+    padding: 0 12px;
+    gap: 12px;
+  }
+  .robot-grid-cell {
+    width: 88vw;
+    min-width: 0;
+    max-width: none;
+  }
+  .robot-card-full {
+    border-radius: 18px;
+    padding: 16px;
+  }
+  .robot-chips {
+    gap: 5px;
+  }
+  .robot-chip {
+    height: 42px;
+    font-size: 16px;
+    border-radius: 8px;
+  }
+  .robot-name {
+    font-size: 16px;
+  }
 }

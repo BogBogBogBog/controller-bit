@@ -1,6 +1,19 @@
+var __defProp = Object.defineProperty;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __esm = (fn, res, err) => function __init() {
+  if (err) throw err[0];
+  try {
+    return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+  } catch (e) {
+    throw err = [e], e;
+  }
+};
+var __export = (target, all) => {
+  for (var name in all)
+    __defProp(target, name, { get: all[name], enumerable: true });
+};
+
 // src/js/notification.js
-var waiting_timer = void 0;
-var notif_queue = [];
 function notif(notif_c) {
   let notification_area = document.querySelector(".statusline .notification-area");
   if (notification_area.querySelector(".notification") === null && waiting_timer === void 0) {
@@ -79,214 +92,758 @@ function notif_success(success_str) {
   div.appendChild(icon);
   notif([icon, div]);
 }
+var waiting_timer, notif_queue;
+var init_notification = __esm({
+  "src/js/notification.js"() {
+    waiting_timer = void 0;
+    notif_queue = [];
+  }
+});
 
 // src/js/uBit.js
-var UART_SERVICE_UUID = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
-var UART_TX_CHARACTERISTIC_UUID = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
-var UART_RX_CHARACTERISTIC_UUID = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
-var EVENT_SERVICE_UUID = "e95d93af-251d-470a-a062-fa1922dfa9a8";
-var CLIENTEVENT_CHARACTERISTIC_UUID = "e95d5404-251d-470a-a062-fa1922dfa9a8";
-var MESEvents = {
-  MES_DPAD_CONTROLLER_ID: 1104,
-  MES_DPAD_BUTTON_A_DOWN: 1,
-  MES_DPAD_BUTTON_A_UP: 2,
-  MES_DPAD_BUTTON_B_DOWN: 3,
-  MES_DPAD_BUTTON_B_UP: 4,
-  MES_DPAD_BUTTON_C_DOWN: 5,
-  MES_DPAD_BUTTON_C_UP: 6,
-  MES_DPAD_BUTTON_D_DOWN: 7,
-  MES_DPAD_BUTTON_D_UP: 8,
-  MES_DPAD_BUTTON_1_DOWN: 9,
-  MES_DPAD_BUTTON_1_UP: 10,
-  MES_DPAD_BUTTON_2_DOWN: 11,
-  MES_DPAD_BUTTON_2_UP: 12,
-  MES_DPAD_BUTTON_3_DOWN: 13,
-  MES_DPAD_BUTTON_3_UP: 14,
-  MES_DPAD_BUTTON_4_DOWN: 15,
-  MES_DPAD_BUTTON_4_UP: 16
-};
-var BluetoothService = class _BluetoothService {
-  static gattEventQueue = [];
-  SERVICE_UUID = null;
-  static doGattEvent() {
-    if (_BluetoothService.gattEventQueue.length === 0) {
-      return;
-    }
-    const job = _BluetoothService.gattEventQueue.shift();
-    Promise.resolve().then(job).catch((e) => console.debug("GATT write dropped:", e && e.message));
+var UART_SERVICE_UUID, UART_TX_CHARACTERISTIC_UUID, UART_RX_CHARACTERISTIC_UUID, EVENT_SERVICE_UUID, CLIENTEVENT_CHARACTERISTIC_UUID, MESEvents, BluetoothService, EventService, UartService, uBitBLE;
+var init_uBit = __esm({
+  "src/js/uBit.js"() {
+    init_notification();
+    UART_SERVICE_UUID = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
+    UART_TX_CHARACTERISTIC_UUID = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
+    UART_RX_CHARACTERISTIC_UUID = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
+    EVENT_SERVICE_UUID = "e95d93af-251d-470a-a062-fa1922dfa9a8";
+    CLIENTEVENT_CHARACTERISTIC_UUID = "e95d5404-251d-470a-a062-fa1922dfa9a8";
+    MESEvents = {
+      MES_DPAD_CONTROLLER_ID: 1104,
+      MES_DPAD_BUTTON_A_DOWN: 1,
+      MES_DPAD_BUTTON_A_UP: 2,
+      MES_DPAD_BUTTON_B_DOWN: 3,
+      MES_DPAD_BUTTON_B_UP: 4,
+      MES_DPAD_BUTTON_C_DOWN: 5,
+      MES_DPAD_BUTTON_C_UP: 6,
+      MES_DPAD_BUTTON_D_DOWN: 7,
+      MES_DPAD_BUTTON_D_UP: 8,
+      MES_DPAD_BUTTON_1_DOWN: 9,
+      MES_DPAD_BUTTON_1_UP: 10,
+      MES_DPAD_BUTTON_2_DOWN: 11,
+      MES_DPAD_BUTTON_2_UP: 12,
+      MES_DPAD_BUTTON_3_DOWN: 13,
+      MES_DPAD_BUTTON_3_UP: 14,
+      MES_DPAD_BUTTON_4_DOWN: 15,
+      MES_DPAD_BUTTON_4_UP: 16
+    };
+    BluetoothService = class {
+      gattEventQueue = [];
+      SERVICE_UUID = null;
+      pumpInterval = null;
+      doGattEvent() {
+        if (this.gattEventQueue.length === 0) {
+          return;
+        }
+        const job = this.gattEventQueue.shift();
+        Promise.resolve().then(job).catch((e) => console.debug("GATT write dropped:", e && e.message));
+      }
+      /* Drop everything queued - called when the device disconnects, so a
+       * dead characteristic never replays stale button states on reconnect. */
+      flushGattEventQueue() {
+        this.gattEventQueue.length = 0;
+      }
+      /* Per-connection pump (was one global setInterval). Starts on connect,
+       * cleared on disconnect - no cross-traffic between robots. */
+      startPump() {
+        if (this.pumpInterval) {
+          return;
+        }
+        this.pumpInterval = setInterval(() => {
+          if (!this.isConnected()) {
+            clearInterval(this.pumpInterval);
+            this.pumpInterval = null;
+            return;
+          }
+          this.doGattEvent();
+        }, 40);
+      }
+      stopPump() {
+        if (this.pumpInterval) {
+          clearInterval(this.pumpInterval);
+          this.pumpInterval = null;
+        }
+        this.flushGattEventQueue();
+      }
+    };
+    EventService = class _EventService extends BluetoothService {
+      /* Implements methods for interacting with microbit EventService */
+      static SERVICE_UUID = EVENT_SERVICE_UUID;
+      service;
+      constructor(service, ubitEvent) {
+        super();
+        this.service = service;
+        this.ubitEvent = ubitEvent;
+        console.debug("EventService initialized.");
+      }
+      sendEvent(event_type, event_value) {
+        this.gattEventQueue.push(() => {
+          this.ubitEvent.writeValue(
+            new Uint16Array([event_type, event_value])
+          );
+        });
+      }
+      static async getService(gattServer) {
+        console.debug("Getting EventService");
+        let service = await gattServer.getPrimaryService(_EventService.SERVICE_UUID);
+        console.debug("Getting ClientEvent characteristic");
+        let ubitEventCharacteristic = await service.getCharacteristic(CLIENTEVENT_CHARACTERISTIC_UUID);
+        return new _EventService(service, ubitEventCharacteristic);
+      }
+    };
+    UartService = class _UartService extends BluetoothService {
+      /* Implements methods for interacting with microbit UartService */
+      static SERVICE_UUID = UART_SERVICE_UUID;
+      handlers = [];
+      constructor(service, uartTx, uartRx) {
+        super();
+        this.service = service;
+        this.uartTx = uartTx;
+        this.uartRx = uartRx;
+        console.debug("UartService initialized.");
+      }
+      async sendUart(str, isVolatile = true) {
+        let encoder = new TextEncoder();
+        try {
+          await this.uartRx.writeValue(
+            encoder.encode(str)
+          );
+        } catch (e) {
+          if (!isVolatile) {
+            console.error(e);
+          }
+        }
+      }
+      #onUartTx(e) {
+        for (let i2 = 0; i2 < this.handlers.length; i2++) {
+          this.handlers[i2]();
+        }
+      }
+      onUartTx(callback) {
+        this.handlers.push(callback);
+      }
+      static async getService(gattServer) {
+        console.debug("Getting UartService");
+        let service = await gattServer.getPrimaryService(_UartService.SERVICE_UUID);
+        console.debug("Getting Uart characteristics");
+        let uartTxCharacteristic = await service.getCharacteristic(UART_TX_CHARACTERISTIC_UUID);
+        await uartTxCharacteristic.startNotifications();
+        await uartTxCharacteristic.addEventListener("characteristicvaluechanged", (e) => {
+          this.#onUartTx(e);
+        });
+        let uartRxCharacteristic = await service.getCharacteristic(UART_RX_CHARACTERISTIC_UUID);
+        return new _UartService(service, uartTxCharacteristic, uartRxCharacteristic);
+      }
+    };
+    uBitBLE = class {
+      eventService;
+      eventServiceAvailable = false;
+      uartService;
+      uartServiceAvailable = false;
+      uartTxHandlers = [];
+      device;
+      /* Multi-robot (PLAN 2.2.0 §4.1): each connection carries its identity so
+       * callbacks can be routed back to the owning slot. Single mode ignores
+       * the extra argument (existing callers take no parameters). */
+      slotId = null;
+      constructor(slotId = null) {
+        this.slotId = slotId;
+        this.onConnectCallback = [];
+        this.onDisconnectCallback = [];
+      }
+      #onDisconnect(e) {
+        console.debug("Device disconnected", e);
+        if (this.eventService) {
+          this.eventService.stopPump();
+        }
+        if (this.uartService) {
+          this.uartService.stopPump();
+        }
+        for (let i2 = 0; i2 < this.onDisconnectCallback.length; i2++) {
+          this.onDisconnectCallback[i2](this.slotId);
+        }
+      }
+      #onConnect() {
+        console.debug("Device connected");
+        if (this.eventService) {
+          this.eventService.startPump();
+        }
+        for (let i2 = 0; i2 < this.onConnectCallback.length; i2++) {
+          this.onConnectCallback[i2](this.slotId);
+        }
+      }
+      onConnect(callbackFunction) {
+        this.onConnectCallback.push(callbackFunction);
+      }
+      onDisconnect(callbackFunction) {
+        this.onDisconnectCallback.push(callbackFunction);
+      }
+      isConnected() {
+        if (this.device) {
+          return this.device.gatt.connected;
+        } else {
+          return false;
+        }
+      }
+      disconnect() {
+        if (this.isConnected()) {
+          this.device.gatt.disconnect();
+        }
+      }
+      async searchDevice() {
+        this.device = await navigator.bluetooth.requestDevice({
+          filters: [{ namePrefix: "BBC micro:bit" }],
+          optionalServices: [EVENT_SERVICE_UUID, UART_SERVICE_UUID]
+        });
+        this.device.addEventListener("gattserverdisconnected", (e) => this.#onDisconnect(e));
+        console.log("Connected to new device", this.device.name, this.device.id);
+        console.debug("Connection to GATT server...");
+        const server = await this.device.gatt.connect();
+        this.#onConnect();
+        console.debug("Getting services...");
+        try {
+          const eventService = await EventService.getService(server);
+          this.eventService = eventService;
+          this.eventServiceAvailable = true;
+        } catch (e) {
+          this.eventServiceAvailable = false;
+          console.debug("Could not get EventService");
+          notif_warn("Connected device's firmware does not support bluetooth EventService, gamepad will not work.");
+        }
+        try {
+          const uartService = await UartService.getService(server);
+          this.uartService = uartService;
+          for (let i2 = 0; i2 < this.uartTxHandlers.length; i2++) {
+            this.uartService.onUartTx(this.uartTxHandlers[i2]);
+          }
+          this.uartServiceAvailable = true;
+        } catch (e) {
+          this.uartServiceAvailable = false;
+          console.debug("Could not get UartService", e);
+          notif_info("Connected device's firmware does not support bluetooth UartService, joysticks won't work.");
+        }
+      }
+      sendEvent(event_type, event_value) {
+        if (this.isConnected() && this.eventServiceAvailable) {
+          this.eventService.sendEvent(event_type, event_value);
+        } else {
+          console.debug(`Could not send event {${event_type}, ${event_value}}, because: ${this.isConnected() ? "Device does not have EventService characteristic" : "No device connected"}.`);
+        }
+      }
+      sendUart(str) {
+        if (this.isConnected() && this.uartServiceAvailable) {
+          this.uartService.sendUart(str);
+        } else {
+          console.debug(`Could not send uart data, because: ${this.isConnected() ? "Device does not have UartService characteristic" : "No device connected"}.`);
+        }
+      }
+      onUartTx(callback) {
+        this.uartTxHandlers.push(callback);
+        if (this.uartServiceAvailable) {
+          this.uartService.onUartTx(callback);
+        }
+      }
+    };
   }
-  /* Drop everything queued - called when the device disconnects, so a
-   * dead characteristic never replays stale button states on reconnect. */
-  static flushGattEventQueue() {
-    _BluetoothService.gattEventQueue.length = 0;
+});
+
+// src/js/bindings.js
+function load() {
+  if (state) {
+    return state;
   }
-};
-var EventService = class _EventService extends BluetoothService {
-  /* Implements methods for interacting with microbit EventService */
-  static SERVICE_UUID = EVENT_SERVICE_UUID;
-  service;
-  constructor(service, ubitEvent) {
-    super();
-    this.service = service;
-    this.ubitEvent = ubitEvent;
-    console.debug("EventService initialized.");
-  }
-  sendEvent(event_type, event_value) {
-    BluetoothService.gattEventQueue.push(() => {
-      this.ubitEvent.writeValue(
-        new Uint16Array([event_type, event_value])
-      );
-    });
-  }
-  static async getService(gattServer) {
-    console.debug("Getting EventService");
-    let service = await gattServer.getPrimaryService(_EventService.SERVICE_UUID);
-    console.debug("Getting ClientEvent characteristic");
-    let ubitEventCharacteristic = await service.getCharacteristic(CLIENTEVENT_CHARACTERISTIC_UUID);
-    return new _EventService(service, ubitEventCharacteristic);
-  }
-};
-var UartService = class _UartService extends BluetoothService {
-  /* Implements methods for interacting with microbit UartService */
-  static SERVICE_UUID = UART_SERVICE_UUID;
-  handlers = [];
-  constructor(service, uartTx, uartRx) {
-    super();
-    this.service = service;
-    this.uartTx = uartTx;
-    this.uartRx = uartRx;
-    console.debug("UartService initialized.");
-  }
-  async sendUart(str, isVolatile = true) {
-    let encoder = new TextEncoder();
-    try {
-      await this.uartRx.writeValue(
-        encoder.encode(str)
-      );
-    } catch (e) {
-      if (!isVolatile) {
-        console.error(e);
+  try {
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(STORAGE_KEY) : null;
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && parsed.buttons && typeof parsed.buttons === "object" && parsed.directions && typeof parsed.directions === "object") {
+        state = {
+          buttons: Object.assign({}, DEFAULT_BUTTON_MAP, parsed.buttons),
+          directions: Object.assign({}, DEFAULT_DIRECTION_MAP, parsed.directions)
+        };
+        return state;
       }
     }
+  } catch (e) {
   }
-  #onUartTx(e) {
-    for (let i2 = 0; i2 < this.handlers.length; i2++) {
-      this.handlers[i2]();
+  state = {
+    buttons: Object.assign({}, DEFAULT_BUTTON_MAP),
+    directions: Object.assign({}, DEFAULT_DIRECTION_MAP)
+  };
+  return state;
+}
+function save2() {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+  } catch (e) {
+  }
+}
+function changed() {
+  for (const cb of listeners) {
+    cb();
+  }
+}
+function getControlForButton(physicalIdx) {
+  return load().buttons[String(physicalIdx)] || null;
+}
+function getButtonForControl(controlId) {
+  const { buttons } = load();
+  for (const [idxStr, ctrl] of Object.entries(buttons)) {
+    if (ctrl === controlId) {
+      return Number(idxStr);
     }
   }
-  onUartTx(callback) {
-    this.handlers.push(callback);
+  return null;
+}
+function setButtonBinding(controlId, physicalIdx) {
+  if (!CONTROL_CODES.hasOwnProperty(controlId)) {
+    return;
   }
-  static async getService(gattServer) {
-    console.debug("Getting UartService");
-    let service = await gattServer.getPrimaryService(_UartService.SERVICE_UUID);
-    console.debug("Getting Uart characteristics");
-    let uartTxCharacteristic = await service.getCharacteristic(UART_TX_CHARACTERISTIC_UUID);
-    await uartTxCharacteristic.startNotifications();
-    await uartTxCharacteristic.addEventListener("characteristicvaluechanged", (e) => {
-      this.#onUartTx(e);
-    });
-    let uartRxCharacteristic = await service.getCharacteristic(UART_RX_CHARACTERISTIC_UUID);
-    return new _UartService(service, uartTxCharacteristic, uartRxCharacteristic);
-  }
-};
-var uBitBLE = class {
-  eventService;
-  eventServiceAvailable = false;
-  uartService;
-  uartServiceAvailable = false;
-  uartTxHandlers = [];
-  device;
-  constructor() {
-    this.onConnectCallback = [];
-    this.onDisconnectCallback = [];
-    this.pushInterval = setInterval(BluetoothService.doGattEvent, 40);
-  }
-  #onDisconnect(e) {
-    console.debug("Device disconnected", e);
-    BluetoothService.flushGattEventQueue();
-    for (let i2 = 0; i2 < this.onDisconnectCallback.length; i2++) {
-      this.onDisconnectCallback[i2]();
+  const { buttons } = load();
+  for (const [idxStr, ctrl] of Object.entries(buttons)) {
+    if (ctrl === controlId && Number(idxStr) !== physicalIdx) {
+      delete buttons[idxStr];
     }
   }
-  #onConnect() {
-    console.debug("Device connected");
-    for (let i2 = 0; i2 < this.onConnectCallback.length; i2++) {
-      this.onConnectCallback[i2]();
+  buttons[String(physicalIdx)] = controlId;
+  save2();
+  changed();
+}
+function getDirectionControls(sector) {
+  return (load().directions[sector] || []).slice();
+}
+function setDirectionControls(sector, controlIds) {
+  const valid = controlIds.filter((id) => CONTROL_CODES.hasOwnProperty(id));
+  load().directions[sector] = valid;
+  save2();
+  changed();
+}
+function resetBindings() {
+  state = {
+    buttons: Object.assign({}, DEFAULT_BUTTON_MAP),
+    directions: Object.assign({}, DEFAULT_DIRECTION_MAP)
+  };
+  save2();
+  changed();
+}
+function onChange(cb) {
+  listeners.push(cb);
+}
+function physicalLabel(physicalIdx) {
+  const names = {
+    0: "Button 0 (pad A / bottom)",
+    1: "Button 1 (pad B / right)",
+    2: "Button 2 (pad X / left)",
+    3: "Button 3 (pad Y / top)",
+    4: "Button 4 (LB)",
+    5: "Button 5 (RB)",
+    6: "Button 6 (LT)",
+    7: "Button 7 (RT)"
+  };
+  return names[physicalIdx] || `Button ${physicalIdx}`;
+}
+function sectorLabel(sector) {
+  const names = {
+    up: "Stick up",
+    down: "Stick down",
+    left: "Stick left",
+    right: "Stick right",
+    upleft: "Stick up-left",
+    upright: "Stick up-right",
+    downleft: "Stick down-left",
+    downright: "Stick down-right"
+  };
+  return names[sector] || sector;
+}
+var CONTROL_CODES, CONTROL_IDS, DEFAULT_BUTTON_MAP, DEFAULT_DIRECTION_MAP, DIRECTION_ROWS, STORAGE_KEY, state, listeners;
+var init_bindings = __esm({
+  "src/js/bindings.js"() {
+    CONTROL_CODES = {
+      "A": { down: 1, up: 2 },
+      "B": { down: 3, up: 4 },
+      "C": { down: 5, up: 6 },
+      "D": { down: 7, up: 8 },
+      "1": { down: 9, up: 10 },
+      "2": { down: 11, up: 12 },
+      "3": { down: 13, up: 14 },
+      "4": { down: 15, up: 16 }
+    };
+    CONTROL_IDS = Object.keys(CONTROL_CODES);
+    DEFAULT_BUTTON_MAP = {
+      "0": "A",
+      // pad A (bottom)      -> micro:bit A
+      "1": "B",
+      // pad B (right)       -> micro:bit B
+      "2": "C",
+      // pad X (left)        -> micro:bit C
+      "3": "D",
+      // pad Y (top)         -> micro:bit D
+      "4": "1",
+      // pad LB              -> micro:bit 1
+      "5": "2",
+      // pad RB              -> micro:bit 2
+      "6": "3",
+      // pad LT              -> micro:bit 3
+      "7": "4"
+      // pad RT              -> micro:bit 4
+    };
+    DEFAULT_DIRECTION_MAP = {
+      "up": ["A"],
+      "down": ["B"],
+      "left": ["C"],
+      "right": ["D"],
+      "upleft": ["A", "C"],
+      "upright": ["A", "D"],
+      "downleft": ["B", "C"],
+      "downright": ["B", "D"]
+    };
+    DIRECTION_ROWS = Object.keys(DEFAULT_DIRECTION_MAP);
+    STORAGE_KEY = "controllerBindingsV2";
+    state = null;
+    listeners = [];
+  }
+});
+
+// src/js/profiles.js
+function readJSON(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    return null;
+  }
+}
+function writeJSON(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (e) {
+  }
+}
+function blankProfile() {
+  return {
+    buttons: Object.assign({}, DEFAULT_BUTTON_MAP),
+    directions: Object.assign({}, DEFAULT_DIRECTION_MAP)
+  };
+}
+function sanitise(data) {
+  if (!data || typeof data !== "object" || !data.buttons || !data.directions) {
+    return null;
+  }
+  return {
+    buttons: Object.assign({}, DEFAULT_BUTTON_MAP, data.buttons),
+    directions: Object.assign({}, DEFAULT_DIRECTION_MAP, data.directions)
+  };
+}
+function migrateLegacy() {
+  if (migrated) {
+    return;
+  }
+  migrated = true;
+  const profiles = readJSON(PROFILES_KEY);
+  if (profiles && typeof profiles === "object" && Object.keys(profiles).length > 0) {
+    return;
+  }
+  const legacy = sanitise(readJSON(LEGACY_KEY));
+  const all = readJSON(PROFILES_KEY) || {};
+  all[DEFAULT_PROFILE_NAME] = legacy || blankProfile();
+  writeJSON(PROFILES_KEY, all);
+  if (!readJSON(ACTIVE_KEY)) {
+    writeJSON(ACTIVE_KEY, DEFAULT_PROFILE_NAME);
+  }
+}
+function listProfiles() {
+  migrateLegacy();
+  const all = readJSON(PROFILES_KEY) || { [DEFAULT_PROFILE_NAME]: blankProfile() };
+  return Object.keys(all).sort();
+}
+function getProfile(name) {
+  migrateLegacy();
+  const all = readJSON(PROFILES_KEY) || {};
+  return sanitise(all[name]) || sanitise(readJSON(LEGACY_KEY)) || blankProfile();
+}
+function deleteProfile(name) {
+  migrateLegacy();
+  const all = readJSON(PROFILES_KEY) || {};
+  if (!all[name] || Object.keys(all).length <= 1) {
+    return false;
+  }
+  delete all[name];
+  writeJSON(PROFILES_KEY, all);
+  const slots2 = readJSON(SLOT_KEY) || {};
+  let changed2 = false;
+  for (const [slotId, prof] of Object.entries(slots2)) {
+    if (prof === name) {
+      slots2[slotId] = DEFAULT_PROFILE_NAME;
+      changed2 = true;
     }
   }
-  onConnect(callbackFunction) {
-    this.onConnectCallback.push(callbackFunction);
+  if (changed2) {
+    writeJSON(SLOT_KEY, slots2);
   }
-  onDisconnect(callbackFunction) {
-    this.onDisconnectCallback.push(callbackFunction);
+  if (readJSON(ACTIVE_KEY) === name) {
+    writeJSON(ACTIVE_KEY, DEFAULT_PROFILE_NAME);
   }
-  isConnected() {
-    if (this.device) {
-      return this.device.gatt.connected;
-    } else {
-      return false;
+  return true;
+}
+function getActiveProfile() {
+  migrateLegacy();
+  const name = readJSON(ACTIVE_KEY) || DEFAULT_PROFILE_NAME;
+  const all = readJSON(PROFILES_KEY) || {};
+  return all[name] ? name : DEFAULT_PROFILE_NAME;
+}
+function getProfileForSlot(slotId) {
+  const slots2 = readJSON(SLOT_KEY) || {};
+  const name = slots2[slotId];
+  if (name && (readJSON(PROFILES_KEY) || {})[name]) {
+    return name;
+  }
+  return getActiveProfile();
+}
+function setProfileForSlot(slotId, name) {
+  const all = readJSON(PROFILES_KEY) || {};
+  if (!all[name]) {
+    return false;
+  }
+  const slots2 = readJSON(SLOT_KEY) || {};
+  slots2[slotId] = name;
+  writeJSON(SLOT_KEY, slots2);
+  return true;
+}
+function controlForButton(profileName, physicalIdx) {
+  const prof = getProfile(profileName);
+  return prof.buttons[String(physicalIdx)] || null;
+}
+function controlsForDirection(profileName, sector) {
+  const prof = getProfile(profileName);
+  return (prof.directions[sector] || []).slice();
+}
+var PROFILES_KEY, ACTIVE_KEY, SLOT_KEY, LEGACY_KEY, DEFAULT_PROFILE_NAME, migrated;
+var init_profiles = __esm({
+  "src/js/profiles.js"() {
+    init_bindings();
+    PROFILES_KEY = "controllerProfiles";
+    ACTIVE_KEY = "controllerActiveProfile";
+    SLOT_KEY = "controllerSlotProfiles";
+    LEGACY_KEY = "controllerBindingsV2";
+    DEFAULT_PROFILE_NAME = "Default";
+    migrated = false;
+  }
+});
+
+// src/js/robot-manager.js
+var robot_manager_exports = {};
+__export(robot_manager_exports, {
+  adoptExistingConnection: () => adoptExistingConnection,
+  allSlots: () => allSlots,
+  autoReconnect: () => autoReconnect,
+  canAutoReconnect: () => canAutoReconnect,
+  connectSlot: () => connectSlot,
+  createSlot: () => createSlot,
+  disconnectSlot: () => disconnectSlot,
+  getSlot: () => getSlot,
+  onSlotsChanged: () => onSlotsChanged,
+  removeSlot: () => removeSlot,
+  renameSlot: () => renameSlot,
+  slotCount: () => slotCount
+});
+function emitChange() {
+  for (const cb of listeners2) {
+    cb();
+  }
+}
+function onSlotsChanged(cb) {
+  listeners2.push(cb);
+}
+function createSlot(name) {
+  const id = `slot-${nextSlotNumber}`;
+  nextSlotNumber += 1;
+  const slot = {
+    id,
+    name: name || `Robot ${nextSlotNumber - 1}`,
+    ubit: null,
+    device: null,
+    // BluetoothDevice once paired (dedup: E5)
+    connected: false,
+    profileName: getProfileForSlot(id),
+    layoutId: "1",
+    settings: {},
+    // { rumble?, nintendo?, deadzone? } per-player
+    display: null,
+    // DisplayGamepad (set by the UI layer)
+    controllerIndex: null,
+    // gamepad index bound to this slot
+    externalInput: null
+    // per-slot input mapper (set by the UI layer)
+  };
+  slots.set(id, slot);
+  emitChange();
+  return slot;
+}
+function removeSlot(slotId) {
+  var _a3, _b;
+  const slot = slots.get(slotId);
+  if (!slot) {
+    return false;
+  }
+  if (slot.onUnassign) {
+    slot.onUnassign();
+  }
+  if (slot.connected) {
+    disconnectSlot(slotId);
+  }
+  if (slot.ubit) {
+    (_b = (_a3 = slot.ubit).stopPump) == null ? void 0 : _b.call(_a3);
+  }
+  slots.delete(slotId);
+  emitChange();
+  return true;
+}
+function getSlot(slotId) {
+  return slots.get(slotId) || null;
+}
+function allSlots() {
+  return [...slots.values()];
+}
+function slotCount() {
+  return slots.size;
+}
+function renameSlot(slotId, name) {
+  const slot = slots.get(slotId);
+  if (!slot || !name) {
+    return false;
+  }
+  slot.name = String(name);
+  emitChange();
+  return true;
+}
+async function connectSlot(slotId) {
+  const slot = slots.get(slotId);
+  if (!slot) {
+    throw new Error(`unknown slot ${slotId}`);
+  }
+  if (slot.connected) {
+    return slot;
+  }
+  slot.ubit = new uBitBLE(slotId);
+  slot.ubit.onConnect(() => {
+    slot.connected = true;
+    emitChange();
+  });
+  slot.ubit.onDisconnect(() => {
+    slot.connected = false;
+    if (slot.externalInput) {
+      slot.externalInput.releaseAll();
     }
-  }
-  disconnect() {
-    if (this.isConnected()) {
-      this.device.gatt.disconnect();
-    }
-  }
-  async searchDevice() {
-    this.device = await navigator.bluetooth.requestDevice({
-      filters: [{ namePrefix: "BBC micro:bit" }],
-      optionalServices: [EVENT_SERVICE_UUID, UART_SERVICE_UUID]
-    });
-    this.device.addEventListener("gattserverdisconnected", (e) => this.#onDisconnect(e));
-    console.log("Connected to new device", this.device.name, this.device.id);
-    console.debug("Connection to GATT server...");
-    const server = await this.device.gatt.connect();
-    this.#onConnect();
-    console.debug("Getting services...");
-    try {
-      const eventService = await EventService.getService(server);
-      this.eventService = eventService;
-      this.eventServiceAvailable = true;
-    } catch (e) {
-      this.eventServiceAvailable = false;
-      console.debug("Could not get EventService");
-      notif_warn("Connected device's firmware does not support bluetooth EventService, gamepad will not work.");
-    }
-    try {
-      const uartService = await UartService.getService(server);
-      this.uartService = uartService;
-      for (let i2 = 0; i2 < this.uartTxHandlers.length; i2++) {
-        this.uartService.onUartTx(this.uartTxHandlers[i2]);
+    emitChange();
+  });
+  await slot.ubit.searchDevice();
+  const deviceId = slot.ubit.device && slot.ubit.device.id;
+  if (deviceId) {
+    for (const other of slots.values()) {
+      if (other !== slot && other.device && other.device.id === deviceId) {
+        slot.ubit.disconnect();
+        slot.ubit = null;
+        throw new Error(`${slot.name}: this micro:bit is already connected as ${other.name}`);
       }
-      this.uartServiceAvailable = true;
+    }
+    slot.device = slot.ubit.device;
+  }
+  return slot;
+}
+function disconnectSlot(slotId) {
+  const slot = slots.get(slotId);
+  if (!slot || !slot.connected) {
+    return false;
+  }
+  if (slot.externalInput) {
+    slot.externalInput.releaseAll();
+  }
+  slot.ubit.disconnect();
+  return true;
+}
+function canAutoReconnect() {
+  return typeof navigator !== "undefined" && navigator.bluetooth && typeof navigator.bluetooth.getDevices === "function";
+}
+async function autoReconnect(savedSlots) {
+  if (!canAutoReconnect() || !Array.isArray(savedSlots) || savedSlots.length === 0) {
+    return [];
+  }
+  let devices;
+  try {
+    devices = await navigator.bluetooth.getDevices();
+  } catch (e) {
+    return [];
+  }
+  const reconnected = [];
+  for (const saved of savedSlots) {
+    const match = devices.find((d) => d.id === saved.deviceId);
+    if (!match) {
+      continue;
+    }
+    const slot = createSlot(saved.name);
+    slot.ubit = new uBitBLE(slot.id);
+    slot.ubit.onConnect(() => {
+      slot.connected = true;
+      emitChange();
+    });
+    slot.ubit.onDisconnect(() => {
+      slot.connected = false;
+      if (slot.externalInput) {
+        slot.externalInput.releaseAll();
+      }
+      emitChange();
+    });
+    slot.device = match;
+    try {
+      await slot.ubit.reattach(match);
+      reconnected.push(slot);
     } catch (e) {
-      this.uartServiceAvailable = false;
-      console.debug("Could not get UartService", e);
-      notif_info("Connected device's firmware does not support bluetooth UartService, joysticks won't work.");
     }
   }
-  sendEvent(event_type, event_value) {
-    if (this.isConnected() && this.eventServiceAvailable) {
-      this.eventService.sendEvent(event_type, event_value);
-    } else {
-      console.debug(`Could not send event {${event_type}, ${event_value}}, because: ${this.isConnected() ? "Device does not have EventService characteristic" : "No device connected"}.`);
-    }
+  return reconnected;
+}
+function adoptExistingConnection(ubit2) {
+  if (!ubit2 || !ubit2.isConnected()) {
+    return null;
   }
-  sendUart(str) {
-    if (this.isConnected() && this.uartServiceAvailable) {
-      this.uartService.sendUart(str);
-    } else {
-      console.debug(`Could not send uart data, because: ${this.isConnected() ? "Device does not have UartService characteristic" : "No device connected"}.`);
+  const slot = createSlot();
+  slot.ubit = ubit2;
+  slot.device = ubit2.device;
+  slot.connected = true;
+  ubit2.onConnectCallback.length = 0;
+  ubit2.onDisconnectCallback.length = 0;
+  ubit2.onConnect(() => {
+    slot.connected = true;
+    emitChange();
+  });
+  ubit2.onDisconnect(() => {
+    slot.connected = false;
+    if (slot.externalInput) {
+      slot.externalInput.releaseAll();
     }
+    emitChange();
+  });
+  emitChange();
+  return slot;
+}
+var slots, nextSlotNumber, listeners2;
+var init_robot_manager = __esm({
+  "src/js/robot-manager.js"() {
+    init_uBit();
+    init_profiles();
+    slots = /* @__PURE__ */ new Map();
+    nextSlotNumber = 1;
+    listeners2 = [];
   }
-  onUartTx(callback) {
-    this.uartTxHandlers.push(callback);
-    if (this.uartServiceAvailable) {
-      this.uartService.onUartTx(callback);
-    }
-  }
-};
+});
+
+// src/js/main.js
+init_uBit();
+init_notification();
 
 // src/js/layouts.js
 var LAYOUTS = {
@@ -969,17 +1526,30 @@ var Gamepad = class {
   showDebug = false;
   showAltText = true;
   enableVibration = true;
-  constructor() {
-    this.stage = new CanvasStage("GamePad", document.querySelector(".gamepad-wrapper"));
+  /* Multi-robot (PLAN §4.4): interactive=false makes this a display-only
+   * gamepad - no touch/mouse/keyboard listeners, so a player canvas shows
+   * that slot's controller input without reacting to THIS device's touch.
+   * All other APIs (draw/setElementActive/setJoystickAxes/refreshLayout)
+   * work unchanged. */
+  interactive = true;
+  constructor(node, { interactive = true, stageId = "GamePad" } = {}) {
+    this.interactive = interactive;
+    const target = node || document.querySelector(".gamepad-wrapper");
+    this.stage = new CanvasStage(stageId, target);
+    if (!interactive) {
+      this.stage.canvas.classList.add("in-grid");
+    }
     this.stage.onKnobProbe = () => this._knobsMoving();
-    this.addEventListeners();
+    if (interactive) {
+      this.addEventListeners();
+    }
   }
   /* Any joystick whose knob is not centred? */
   /* Anything animating? Only joystick knobs mid-move (presses are now
    * instant - no ease to wait out). */
   _knobsMoving() {
-    for (const el of this.registeredElements) {
-      if (el instanceof GamepadJoystick && (el.mouseX !== 0 || el.mouseY !== 0)) {
+    for (const el2 of this.registeredElements) {
+      if (el2 instanceof GamepadJoystick && (el2.mouseX !== 0 || el2.mouseY !== 0)) {
         return true;
       }
     }
@@ -1258,159 +1828,8 @@ var Gamepad = class {
   }
 };
 
-// src/js/bindings.js
-var CONTROL_CODES = {
-  "A": { down: 1, up: 2 },
-  "B": { down: 3, up: 4 },
-  "C": { down: 5, up: 6 },
-  "D": { down: 7, up: 8 },
-  "1": { down: 9, up: 10 },
-  "2": { down: 11, up: 12 },
-  "3": { down: 13, up: 14 },
-  "4": { down: 15, up: 16 }
-};
-var CONTROL_IDS = Object.keys(CONTROL_CODES);
-var DEFAULT_BUTTON_MAP = {
-  "0": "A",
-  // pad A (bottom)      -> micro:bit A
-  "1": "B",
-  // pad B (right)       -> micro:bit B
-  "2": "C",
-  // pad X (left)        -> micro:bit C
-  "3": "D",
-  // pad Y (top)         -> micro:bit D
-  "4": "1",
-  // pad LB              -> micro:bit 1
-  "5": "2",
-  // pad RB              -> micro:bit 2
-  "6": "3",
-  // pad LT              -> micro:bit 3
-  "7": "4"
-  // pad RT              -> micro:bit 4
-};
-var DEFAULT_DIRECTION_MAP = {
-  "up": ["A"],
-  "down": ["B"],
-  "left": ["C"],
-  "right": ["D"],
-  "upleft": ["A", "C"],
-  "upright": ["A", "D"],
-  "downleft": ["B", "C"],
-  "downright": ["B", "D"]
-};
-var DIRECTION_ROWS = Object.keys(DEFAULT_DIRECTION_MAP);
-var STORAGE_KEY = "controllerBindingsV2";
-var state = null;
-var listeners = [];
-function load() {
-  if (state) {
-    return state;
-  }
-  try {
-    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(STORAGE_KEY) : null;
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === "object" && parsed.buttons && typeof parsed.buttons === "object" && parsed.directions && typeof parsed.directions === "object") {
-        state = {
-          buttons: Object.assign({}, DEFAULT_BUTTON_MAP, parsed.buttons),
-          directions: Object.assign({}, DEFAULT_DIRECTION_MAP, parsed.directions)
-        };
-        return state;
-      }
-    }
-  } catch (e) {
-  }
-  state = {
-    buttons: Object.assign({}, DEFAULT_BUTTON_MAP),
-    directions: Object.assign({}, DEFAULT_DIRECTION_MAP)
-  };
-  return state;
-}
-function save2() {
-  try {
-    if (typeof localStorage !== "undefined") {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    }
-  } catch (e) {
-  }
-}
-function changed() {
-  for (const cb of listeners) {
-    cb();
-  }
-}
-function getControlForButton(physicalIdx) {
-  return load().buttons[String(physicalIdx)] || null;
-}
-function getButtonForControl(controlId) {
-  const { buttons } = load();
-  for (const [idxStr, ctrl] of Object.entries(buttons)) {
-    if (ctrl === controlId) {
-      return Number(idxStr);
-    }
-  }
-  return null;
-}
-function setButtonBinding(controlId, physicalIdx) {
-  if (!CONTROL_CODES.hasOwnProperty(controlId)) {
-    return;
-  }
-  const { buttons } = load();
-  for (const [idxStr, ctrl] of Object.entries(buttons)) {
-    if (ctrl === controlId && Number(idxStr) !== physicalIdx) {
-      delete buttons[idxStr];
-    }
-  }
-  buttons[String(physicalIdx)] = controlId;
-  save2();
-  changed();
-}
-function getDirectionControls(sector) {
-  return (load().directions[sector] || []).slice();
-}
-function setDirectionControls(sector, controlIds) {
-  const valid = controlIds.filter((id) => CONTROL_CODES.hasOwnProperty(id));
-  load().directions[sector] = valid;
-  save2();
-  changed();
-}
-function resetBindings() {
-  state = {
-    buttons: Object.assign({}, DEFAULT_BUTTON_MAP),
-    directions: Object.assign({}, DEFAULT_DIRECTION_MAP)
-  };
-  save2();
-  changed();
-}
-function onChange(cb) {
-  listeners.push(cb);
-}
-function physicalLabel(physicalIdx) {
-  const names = {
-    0: "Button 0 (pad A / bottom)",
-    1: "Button 1 (pad B / right)",
-    2: "Button 2 (pad X / left)",
-    3: "Button 3 (pad Y / top)",
-    4: "Button 4 (LB)",
-    5: "Button 5 (RB)",
-    6: "Button 6 (LT)",
-    7: "Button 7 (RT)"
-  };
-  return names[physicalIdx] || `Button ${physicalIdx}`;
-}
-function sectorLabel(sector) {
-  const names = {
-    up: "Stick up",
-    down: "Stick down",
-    left: "Stick left",
-    right: "Stick right",
-    upleft: "Stick up-left",
-    upright: "Stick up-right",
-    downleft: "Stick down-left",
-    downright: "Stick down-right"
-  };
-  return names[sector] || sector;
-}
+// src/js/main.js
+init_bindings();
 
 // src/js/controller.js
 var STANDARD_BUTTON_NAMES = {
@@ -1526,6 +1945,42 @@ function setNintendoSwap(v) {
   } catch (e) {
   }
 }
+function playerSetting(slotId, key, fallbackReader) {
+  try {
+    const raw = JSON.parse(localStorage.getItem(`playerSettings:${slotId}`) || "{}");
+    if (raw && Object.prototype.hasOwnProperty.call(raw, key)) {
+      return raw[key];
+    }
+  } catch (e) {
+  }
+  return fallbackReader();
+}
+function setPlayerSetting(slotId, key, value) {
+  try {
+    const raw = JSON.parse(localStorage.getItem(`playerSettings:${slotId}`) || "{}");
+    raw[key] = value;
+    localStorage.setItem(`playerSettings:${slotId}`, JSON.stringify(raw));
+  } catch (e) {
+  }
+}
+function getDeadzoneForSlot(slotId) {
+  return playerSetting(slotId, "deadzone", getDeadzone);
+}
+function setDeadzoneForSlot(slotId, v) {
+  setPlayerSetting(slotId, "deadzone", v);
+}
+function getRumbleForSlot(slotId) {
+  return playerSetting(slotId, "rumble", getRumbleEnabled);
+}
+function setRumbleForSlot(slotId, v) {
+  setPlayerSetting(slotId, "rumble", v);
+}
+function getNintendoForSlot(slotId) {
+  return playerSetting(slotId, "nintendo", getNintendoSwap);
+}
+function setNintendoForSlot(slotId, v) {
+  setPlayerSetting(slotId, "nintendo", v);
+}
 var state2 = {
   running: false,
   rafId: null,
@@ -1563,7 +2018,28 @@ function connectedList() {
   return out;
 }
 function onGamepadsChanged(cb) {
-  state2.onGamepadsChanged = cb;
+  if (!state2.onGamepadsChanged) {
+    state2.onGamepadsChanged = [];
+  }
+  if (typeof state2.onGamepadsChanged === "function") {
+    state2.onGamepadsChanged = [state2.onGamepadsChanged];
+  }
+  if (!state2.onGamepadsChanged.includes(cb)) {
+    state2.onGamepadsChanged.push(cb);
+  }
+}
+function fireGamepadsChanged() {
+  if (!state2.onGamepadsChanged) {
+    return;
+  }
+  const subs = Array.isArray(state2.onGamepadsChanged) ? state2.onGamepadsChanged : [state2.onGamepadsChanged];
+  for (const cb of subs) {
+    try {
+      cb(connectedList());
+    } catch (e) {
+      console.error("onGamepadsChanged handler failed:", e);
+    }
+  }
 }
 function chooseActive() {
   if (state2.activeIndex !== null) {
@@ -1576,16 +2052,14 @@ function chooseActive() {
       break;
     }
   }
-  if (state2.activeIndex !== null && state2.onGamepadsChanged) {
-    state2.onGamepadsChanged(connectedList());
+  if (state2.activeIndex !== null) {
+    fireGamepadsChanged();
   }
 }
 function handleConnect(e) {
   state2.gamepads[e.gamepad.index] = { id: e.gamepad.id, connected: true };
   chooseActive();
-  if (state2.onGamepadsChanged) {
-    state2.onGamepadsChanged(connectedList());
-  }
+  fireGamepadsChanged();
 }
 function handleDisconnect(e) {
   delete state2.gamepads[e.gamepad.index];
@@ -1597,9 +2071,7 @@ function handleDisconnect(e) {
     state2.lastButtons = {};
     chooseActive();
   }
-  if (state2.onGamepadsChanged) {
-    state2.onGamepadsChanged(connectedList());
-  }
+  fireGamepadsChanged();
 }
 function rumble(durationMs = 5, strength = 0.5) {
   if (!getRumbleEnabled()) {
@@ -1615,6 +2087,106 @@ function rumble(durationMs = 5, strength = 0.5) {
     }
   }
 }
+var perPadState = {};
+function padStateFor(index) {
+  if (!perPadState[index]) {
+    perPadState[index] = {
+      lastDirection: null,
+      pendingDirection: null,
+      pendingCount: 0,
+      lastButtons: {}
+    };
+  }
+  return perPadState[index];
+}
+state2.assignments = /* @__PURE__ */ new Map();
+function assignPad(gamepadIndex, slotId) {
+  const idx = Number(gamepadIndex);
+  for (const [existingIdx, existingSlot] of [...state2.assignments]) {
+    if (existingIdx === idx && existingSlot !== slotId) {
+      state2.assignments.delete(existingIdx);
+    }
+  }
+  for (const [existingIdx, existingSlot] of [...state2.assignments]) {
+    if (existingSlot === slotId && existingIdx !== idx) {
+      state2.assignments.delete(existingIdx);
+    }
+  }
+  state2.assignments.set(idx, slotId);
+  padStateFor(idx);
+  fireGamepadsChanged();
+}
+function unassignSlot(slotId) {
+  let removed = false;
+  for (const [existingIdx, existingSlot] of [...state2.assignments]) {
+    if (existingSlot === slotId) {
+      state2.assignments.delete(existingIdx);
+      delete perPadState[existingIdx];
+      removed = true;
+    }
+  }
+  if (removed) {
+    fireGamepadsChanged();
+  }
+  return removed;
+}
+function listPads() {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  const out = [];
+  for (const p of pads) {
+    if (p) {
+      out.push({ index: p.index, id: p.id, assignedSlot: state2.assignments.get(p.index) || null });
+    }
+  }
+  return out;
+}
+function setSampleHandler(fn) {
+  state2.onSlotSample = fn;
+}
+function samplePad(pad, dz, nintendo) {
+  const ps = padStateFor(pad.index);
+  const pressed = [];
+  for (let i2 = 0; i2 < pad.buttons.length; i2++) {
+    const isDown = pad.buttons[i2] && (pad.buttons[i2].pressed || pad.buttons[i2].value > 0.5);
+    const logical = swappedIndex(i2, nintendo);
+    ps.lastButtons[logical] = isDown || ps.lastButtons[logical] || false;
+    if (isDown) {
+      pressed.push(logical);
+    }
+  }
+  const physicalDown = {};
+  for (let i2 = 0; i2 < pad.buttons.length; i2++) {
+    physicalDown[i2] = !!(pad.buttons[i2] && (pad.buttons[i2].pressed || pad.buttons[i2].value > 0.5));
+  }
+  const ax = pad.axes && pad.axes.length > 1 ? pad.axes[0] : 0;
+  const ay = pad.axes && pad.axes.length > 1 ? pad.axes[1] : 0;
+  const dir = directionOf(ax, ay, dz);
+  if (dir !== ps.lastDirection) {
+    if (dir === ps.pendingDirection) {
+      ps.pendingCount++;
+    } else {
+      ps.pendingDirection = dir;
+      ps.pendingCount = 1;
+    }
+    if (ps.pendingCount >= 2 || dir === null) {
+      ps.lastDirection = dir;
+      ps.pendingDirection = null;
+      ps.pendingCount = 0;
+    }
+  } else {
+    ps.pendingDirection = null;
+    ps.pendingCount = 0;
+  }
+  return {
+    pad,
+    deadzone: dz,
+    physicalDown,
+    pressedLogical: pressed,
+    direction: ps.lastDirection,
+    rawDirection: dir,
+    axes: { x: ax, y: ay }
+  };
+}
 function poll() {
   if (!state2.running) {
     return;
@@ -1622,55 +2194,34 @@ function poll() {
   if (state2.activeIndex === null) {
     chooseActive();
   }
-  const pad = activeGamepad();
-  if (pad) {
-    const dz = getDeadzone();
-    const nintendo = getNintendoSwap();
-    const pressed = [];
-    for (let i2 = 0; i2 < pad.buttons.length; i2++) {
-      const isDown = pad.buttons[i2] && (pad.buttons[i2].pressed || pad.buttons[i2].value > 0.5);
-      const logical = swappedIndex(i2, nintendo);
-      state2.lastButtons[logical] = isDown || state2.lastButtons[logical] || false;
-      if (isDown) {
-        pressed.push(logical);
+  if (state2.onSlotSample) {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (const [idx, slotId] of state2.assignments) {
+      const pad = pads[idx];
+      if (!pad) {
+        continue;
       }
-    }
-    const physicalDown = {};
-    for (let i2 = 0; i2 < pad.buttons.length; i2++) {
-      physicalDown[i2] = !!(pad.buttons[i2] && (pad.buttons[i2].pressed || pad.buttons[i2].value > 0.5));
-    }
-    const ax = pad.axes && pad.axes.length > 1 ? pad.axes[0] : 0;
-    const ay = pad.axes && pad.axes.length > 1 ? pad.axes[1] : 0;
-    const dir = directionOf(ax, ay, dz);
-    if (dir !== state2.lastDirection) {
-      if (dir === state2.pendingDirection) {
-        state2.pendingCount++;
-      } else {
-        state2.pendingDirection = dir;
-        state2.pendingCount = 1;
-      }
-      if (state2.pendingCount >= 2 || dir === null) {
-        state2.lastDirection = dir;
-        state2.pendingDirection = null;
-        state2.pendingCount = 0;
-      }
-    } else {
-      state2.pendingDirection = null;
-      state2.pendingCount = 0;
-    }
-    if (state2.onSample) {
+      const dz = getDeadzoneForSlot(slotId);
+      const nintendo = getNintendoForSlot(slotId);
+      const sample = samplePad(pad, dz, nintendo);
       try {
-        state2.onSample({
-          pad,
-          deadzone: dz,
-          physicalDown,
-          pressedLogical: pressed,
-          direction: state2.lastDirection,
-          rawDirection: dir,
-          axes: { x: ax, y: ay }
-        });
+        state2.onSlotSample(slotId, sample);
       } catch (e) {
-        console.error("controller sample handler failed:", e);
+        console.error(`controller sample handler failed (slot ${slotId}):`, e);
+      }
+    }
+  } else {
+    const pad = activeGamepad();
+    if (pad) {
+      const dz = getDeadzone();
+      const nintendo = getNintendoSwap();
+      const sample = samplePad(pad, dz, nintendo);
+      if (state2.onSample) {
+        try {
+          state2.onSample(sample);
+        } catch (e) {
+          console.error("controller sample handler failed:", e);
+        }
       }
     }
   }
@@ -1689,9 +2240,7 @@ function start(onSample) {
     chooseActive();
     state2.rafId = requestAnimationFrame(poll);
   }
-  if (state2.onGamepadsChanged) {
-    state2.onGamepadsChanged(connectedList());
-  }
+  fireGamepadsChanged();
   return true;
 }
 function lastInputSummary(sample) {
@@ -1705,7 +2254,10 @@ function lastInputSummary(sample) {
 }
 
 // src/js/external-input.js
-function createExternalInput({ emit, setVisual, setStick }) {
+init_bindings();
+function createExternalInput({ emit, setVisual, setStick, getBinding } = {}) {
+  const resolveButton = getBinding ? (physicalIdx) => getBinding("button", physicalIdx) : getControlForButton;
+  const resolveSector = getBinding ? (sector) => getBinding("direction", sector) || [] : getDirectionControls;
   const held = /* @__PURE__ */ new Set();
   let currentSector = null;
   let lastPhysicalDown = {};
@@ -1744,7 +2296,7 @@ function createExternalInput({ emit, setVisual, setStick }) {
       if (now === before) {
         continue;
       }
-      const controlId = getControlForButton(Number(idx));
+      const controlId = resolveButton(Number(idx));
       if (!controlId) {
         continue;
       }
@@ -1757,8 +2309,8 @@ function createExternalInput({ emit, setVisual, setStick }) {
     if (newSector === currentSector) {
       return;
     }
-    const oldControls = getDirectionControls(currentSector);
-    const newControls = getDirectionControls(newSector);
+    const oldControls = resolveSector(currentSector);
+    const newControls = resolveSector(newSector);
     for (const id of oldControls) {
       if (!newControls.includes(id)) {
         fire(id, "touchend");
@@ -1793,7 +2345,7 @@ function createExternalInput({ emit, setVisual, setStick }) {
         fire(id, "touchend");
       }
       if (currentSector) {
-        for (const id of getDirectionControls(currentSector)) {
+        for (const id of resolveSector(currentSector)) {
           fire(id, "touchend");
         }
         currentSector = null;
@@ -2015,6 +2567,473 @@ function initShell(deps) {
   });
 }
 
+// src/js/multi-robot.js
+init_robot_manager();
+init_profiles();
+init_notification();
+var MODE_KEY = "multiRobotMode";
+var SLOTS_BACKUP_KEY = "multiRobotSavedSlots";
+function isMultiRobotMode() {
+  try {
+    return localStorage.getItem(MODE_KEY) === "true";
+  } catch (e) {
+    return false;
+  }
+}
+function setMultiRobotMode(on) {
+  try {
+    localStorage.setItem(MODE_KEY, on ? "true" : "false");
+  } catch (e) {
+  }
+}
+function saveSlotsForReconnect() {
+  const connected = allSlots().filter((s) => s.device).map((s) => ({ deviceId: s.device.id, name: s.name }));
+  try {
+    localStorage.setItem(SLOTS_BACKUP_KEY, JSON.stringify(connected));
+  } catch (e) {
+  }
+}
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) {
+    e.className = cls;
+  }
+  if (text !== void 0) {
+    e.textContent = text;
+  }
+  return e;
+}
+function renderCard(slot) {
+  const card = el("div", `robot-card ${slot.connected ? "connected" : "inert"}`);
+  card.dataset.slotId = slot.id;
+  const titleRow = el("div", "robot-card-title");
+  titleRow.appendChild(el("span", `robot-dot ${slot.connected ? "on" : "off"}`));
+  const nameBtn = el("span", "robot-name", slot.name);
+  nameBtn.title = "Tap to rename";
+  nameBtn.addEventListener("click", () => {
+    const name = prompt("Robot name:", slot.name);
+    if (name) {
+      Promise.resolve().then(() => (init_robot_manager(), robot_manager_exports)).then((m) => m.renameSlot(slot.id, name));
+    }
+  });
+  titleRow.appendChild(nameBtn);
+  const connBtn = el("button", "robot-connect-btn");
+  connBtn.type = "button";
+  connBtn.textContent = slot.connected ? "Disconnect" : "Connect";
+  connBtn.addEventListener("click", async () => {
+    if (slot.connected) {
+      disconnectSlot(slot.id);
+    } else {
+      connBtn.disabled = true;
+      card.classList.add("connecting");
+      try {
+        await connectSlot(slot.id);
+      } catch (e) {
+        notif_warn(String(e.message || e));
+      }
+      connBtn.disabled = false;
+      card.classList.remove("connecting");
+    }
+  });
+  titleRow.appendChild(connBtn);
+  card.appendChild(titleRow);
+  const body = el("div", "robot-card-body");
+  const faceCol = el("div", "robot-card-mid");
+  const face2 = createUbitFace(document);
+  face2.el.classList.add("robot-face");
+  slot.faceInstance = face2;
+  faceCol.appendChild(face2.el);
+  faceCol.appendChild(el(
+    "span",
+    "robot-controller-line",
+    slot.connected ? slot.controllerIndex !== null ? `Controller ${slot.controllerIndex + 1}` : "No pad" : "\u2014"
+  ));
+  body.appendChild(faceCol);
+  const ctrlCol = el("div", "robot-card-col");
+  const padRow = el("div", "robot-card-pad");
+  padRow.appendChild(el("span", "robot-card-label", "Controller"));
+  const padSel = el("select", "robot-pad-select");
+  const padsNow = listPads();
+  const noneOpt = document.createElement("option");
+  noneOpt.value = "";
+  noneOpt.textContent = padsNow.length ? "\u2014 none \u2014" : "No controller detected";
+  padSel.appendChild(noneOpt);
+  for (const p of padsNow) {
+    const o = document.createElement("option");
+    o.value = String(p.index);
+    o.textContent = `Controller ${p.index + 1} \u2014 ${String(p.id).slice(0, 28)}`;
+    if (p.assignedSlot && p.assignedSlot !== slot.id) {
+      o.textContent += `  (on ${p.assignedSlot})`;
+    }
+    padSel.appendChild(o);
+  }
+  padSel.value = slot.controllerIndex === null ? "" : String(slot.controllerIndex);
+  padSel.addEventListener("change", () => {
+    const val = padSel.value;
+    if (val === "") {
+      unassignSlot(slot.id);
+      slot.controllerIndex = null;
+    } else {
+      const idx = Number(val);
+      assignPad(idx, slot.id);
+      slot.controllerIndex = idx;
+    }
+    notif_info(val === "" ? `${slot.name}: controller released.` : `${slot.name}: controller ${Number(val) + 1} assigned.`);
+    renderAll();
+  });
+  padRow.appendChild(padSel);
+  ctrlCol.appendChild(padRow);
+  const profileRow = el("div", "robot-card-profile");
+  profileRow.appendChild(el("span", "robot-card-label", "Profile"));
+  const profSel = el("select", "robot-profile-select");
+  for (const name of listProfiles()) {
+    const o = document.createElement("option");
+    o.value = name;
+    o.textContent = name;
+    profSel.appendChild(o);
+  }
+  profSel.value = getProfileForSlot(slot.id);
+  profSel.addEventListener("change", () => {
+    setProfileForSlot(slot.id, profSel.value);
+    notif_info(`${slot.name} now uses profile "${profSel.value}".`);
+  });
+  profileRow.appendChild(profSel);
+  const delBtn = el("button", "robot-profile-delete", "Delete");
+  delBtn.type = "button";
+  delBtn.title = "Delete this profile";
+  delBtn.addEventListener("click", () => {
+    if (deleteProfile(profSel.value)) {
+      notif_info(`Profile "${profSel.value}" deleted.`);
+      renderAll();
+    } else {
+      notif_warn("Cannot delete the last remaining profile.");
+    }
+  });
+  profileRow.appendChild(delBtn);
+  ctrlCol.appendChild(profileRow);
+  body.appendChild(ctrlCol);
+  card.appendChild(body);
+  const pressedLine = el("div", "robot-pressed", "pressed: \u2014");
+  card.appendChild(pressedLine);
+  slot.pressedLine = pressedLine;
+  const removeRow = el("div", "robot-card-remove");
+  const rmBtn = el("button", "robot-remove-btn", "Remove robot");
+  rmBtn.type = "button";
+  rmBtn.addEventListener("click", () => {
+    removeSlot(slot.id);
+  });
+  removeRow.appendChild(rmBtn);
+  card.appendChild(removeRow);
+  return card;
+}
+function renderGridCell(slot) {
+  const cell = el("div", "robot-grid-cell");
+  cell.dataset.slotId = slot.id;
+  const card = renderCard(slot);
+  card.classList.add("robot-card-full");
+  slot.cardEl = card;
+  cell.appendChild(card);
+  const chips = el("div", "robot-chips");
+  slot.padButtons = {};
+  for (const id of ["A", "B", "C", "D", "1", "2", "3", "4"]) {
+    const b = el("div", "robot-chip", id);
+    b.dataset.control = id;
+    chips.appendChild(b);
+    slot.padButtons[id] = b;
+  }
+  card.appendChild(chips);
+  slot.stickLabel = el("div", "robot-stick-line", "stick: \u2014");
+  card.appendChild(slot.stickLabel);
+  slot.display = {
+    setElementActive(controlId, isDown) {
+      const b = slot.padButtons && slot.padButtons[controlId];
+      if (b) {
+        b.classList.toggle("down", !!isDown);
+      }
+    },
+    setJoystickAxes() {
+    },
+    setGamepadLayout() {
+    },
+    stage: { canvas: null, resize() {
+    } }
+  };
+  return cell;
+}
+function wireSlotInput(slot) {
+  slot.externalInput = createExternalInput({
+    emit: (controlId, action) => {
+      if (!slot.connected) {
+        return;
+      }
+      const code = { A: [1, 2], B: [3, 4], C: [5, 6], D: [7, 8], "1": [9, 10], "2": [11, 12], "3": [13, 14], "4": [15, 16] }[controlId];
+      if (!code) {
+        return;
+      }
+      if (slot.ubit && slot.ubit.isConnected()) {
+        slot.ubit.sendEvent(1104, action === "touchstart" ? code[0] : code[1]);
+      }
+    },
+    setVisual: (controlId, isDown) => {
+      if (slot.display) {
+        slot.display.setElementActive(controlId, isDown);
+      }
+    },
+    getBinding: (kind, key) => {
+      const prof = getProfileForSlot(slot.id);
+      return kind === "button" ? controlForButton(prof, key) : controlsForDirection(prof, key);
+    }
+  });
+  const pads = listPads();
+  const free = pads.find((p) => !p.assignedSlot);
+  if (free) {
+    assignPad(free.index, slot.id);
+    slot.controllerIndex = free.index;
+  }
+}
+function syncBarHeight() {
+  const bar = document.getElementById("robot-bar");
+  if (!bar) {
+    return;
+  }
+  document.documentElement.style.setProperty("--robot-bar-h", bar.offsetHeight + "px");
+}
+var rendered = false;
+function renderAll() {
+  const bar = document.getElementById("robot-bar");
+  const grid = document.getElementById("robot-grid");
+  if (!bar || !grid) {
+    return;
+  }
+  syncBarHeight();
+  const playersEl = document.getElementById("multi-robot-players");
+  if (playersEl) {
+    playersEl.innerHTML = "";
+    for (const slot of allSlots()) {
+      const row = el("div", "player-settings-row");
+      row.appendChild(el("span", "player-name", slot.name));
+      const rumbleLabel = el("label", "form-control form-cb player-cb");
+      const rumbleCb = document.createElement("input");
+      rumbleCb.type = "checkbox";
+      rumbleCb.checked = getRumbleForSlot(slot.id);
+      rumbleCb.addEventListener("change", () => setRumbleForSlot(slot.id, rumbleCb.checked));
+      rumbleLabel.appendChild(rumbleCb);
+      rumbleLabel.appendChild(el("span", null, "Rumble"));
+      row.appendChild(rumbleLabel);
+      const ninLabel = el("label", "form-control form-cb player-cb");
+      const ninCb = document.createElement("input");
+      ninCb.type = "checkbox";
+      ninCb.checked = getNintendoForSlot(slot.id);
+      ninCb.addEventListener("change", () => setNintendoForSlot(slot.id, ninCb.checked));
+      ninLabel.appendChild(ninCb);
+      ninLabel.appendChild(el("span", null, "Nintendo"));
+      row.appendChild(ninLabel);
+      const dzWrap = el("div", "player-dz");
+      dzWrap.appendChild(el(
+        "span",
+        "player-dz-label",
+        `Deadzone: ${Math.round(getDeadzoneForSlot(slot.id) * 100)}%`
+      ));
+      const dzSlider = document.createElement("input");
+      dzSlider.type = "range";
+      dzSlider.min = "5";
+      dzSlider.max = "50";
+      dzSlider.step = "1";
+      dzSlider.value = String(Math.round(getDeadzoneForSlot(slot.id) * 100));
+      const dzLabel = dzWrap.querySelector(".player-dz-label");
+      dzSlider.addEventListener("input", () => {
+        const pct = Number(dzSlider.value);
+        setDeadzoneForSlot(slot.id, pct / 100);
+        dzLabel.textContent = `Deadzone: ${pct}%`;
+      });
+      dzWrap.appendChild(dzSlider);
+      row.appendChild(dzWrap);
+      playersEl.appendChild(row);
+    }
+  }
+  grid.innerHTML = "";
+  for (const slot of allSlots()) {
+    const cell = renderGridCell(slot);
+    if (!slot.connected) {
+      cell.classList.add("inert");
+    }
+    grid.appendChild(cell);
+    wireSlotInput(slot);
+  }
+  if (bar) {
+    bar.innerHTML = "";
+    bar.hidden = false;
+    const addBtn = el("button", "robot-add-btn", "+ Add robot");
+    addBtn.type = "button";
+    addBtn.addEventListener("click", () => {
+      const slot = createSlot();
+      requestAnimationFrame(() => {
+        const cell = grid.querySelector(`[data-slot-id="${slot.id}"]`);
+        if (cell && typeof cell.scrollIntoView === "function") {
+          cell.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+        }
+      });
+    });
+    bar.appendChild(addBtn);
+  }
+  rendered = true;
+}
+function initMultiRobot(singleUbit) {
+  document.body.classList.add("multi-robot");
+  const ctrlSection = document.getElementById("section-controller");
+  if (ctrlSection) {
+    ctrlSection.style.display = "none";
+  }
+  const playerSection = document.getElementById("multi-robot-players");
+  if (playerSection) {
+    playerSection.style.display = "block";
+  }
+  syncBarHeight();
+  addEventListener("resize", syncBarHeight);
+  if (singleUbit && singleUbit.isConnected && singleUbit.isConnected()) {
+    adoptExistingConnection(singleUbit);
+  } else {
+    createSlot();
+  }
+  setSampleHandler((slotId, sample) => {
+    const slot = getSlot(slotId);
+    if (!slot) {
+      return;
+    }
+    if (slot.externalInput) {
+      slot.externalInput.sample(sample);
+    }
+    if (slot.stickLabel) {
+      slot.stickLabel.textContent = "stick: " + (sample.direction || "\u2014");
+    }
+    if (slot.pressedLine) {
+      const downs = Object.entries(sample.physicalDown || {}).filter(([, d]) => d).map(([i2]) => {
+        const names = { 0: "A", 1: "B", 2: "X", 3: "Y", 4: "LB", 5: "RB", 6: "LT", 7: "RT" };
+        return names[i2] || `B${i2}`;
+      });
+      slot.pressedLine.textContent = "pressed: " + (downs.length ? downs.join(" + ") : "\u2014");
+    }
+    if (sample.pressedLogical && sample.pressedLogical.length > (slot._lastPressed || 0)) {
+      if (getRumbleForSlot(slotId)) {
+        const act = sample.pad && sample.pad.vibrationActuator;
+        if (act && typeof act.playEffect === "function") {
+          try {
+            act.playEffect("dual-rumble", { duration: 5, strongMagnitude: 0.5, weakMagnitude: 0.5 });
+          } catch (e) {
+          }
+        }
+      }
+    }
+    slot._lastPressed = sample.pressedLogical ? sample.pressedLogical.length : 0;
+  });
+  onGamepadsChanged(() => {
+    const pads = listPads();
+    for (const p of pads) {
+      if (!p.assignedSlot) {
+        const freeSlot = allSlots().find((s) => s.controllerIndex === null);
+        if (freeSlot) {
+          assignPad(p.index, freeSlot.id);
+          freeSlot.controllerIndex = p.index;
+        }
+      }
+    }
+    renderAll();
+  });
+  {
+    const pads = listPads();
+    for (const p of pads) {
+      if (!p.assignedSlot) {
+        const freeSlot = allSlots().find((s) => s.controllerIndex === null);
+        if (freeSlot) {
+          assignPad(p.index, freeSlot.id);
+          freeSlot.controllerIndex = p.index;
+        }
+      }
+    }
+  }
+  onSlotsChanged(renderAll);
+  renderAll();
+  saveSlotsForReconnect();
+  const saved = (() => {
+    try {
+      return JSON.parse(localStorage.getItem(SLOTS_BACKUP_KEY) || "[]");
+    } catch (e) {
+      return [];
+    }
+  })();
+  if (canAutoReconnect() && saved.length > 0) {
+    autoReconnect(saved).then((re) => {
+      if (re.length) {
+        notif_info(`Reconnected ${re.length} robot${re.length > 1 ? "s" : ""}.`);
+      }
+    });
+  }
+  onSlotsChanged(saveSlotsForReconnect);
+  window.addEventListener("beforeunload", saveSlotsForReconnect);
+  enableStripNavigation();
+}
+function teardownMultiRobot() {
+  document.body.classList.remove("multi-robot");
+  const ctrlSection = document.getElementById("section-controller");
+  if (ctrlSection) {
+    ctrlSection.style.display = "";
+  }
+  const playerSection = document.getElementById("multi-robot-players");
+  if (playerSection) {
+    playerSection.style.display = "none";
+  }
+  document.documentElement.style.setProperty("--robot-bar-h", "0px");
+  saveSlotsForReconnect();
+  rendered = false;
+}
+var stripNavInstalled = false;
+function enableStripNavigation() {
+  if (stripNavInstalled) {
+    return;
+  }
+  stripNavInstalled = true;
+  const grid = document.getElementById("robot-grid");
+  if (!grid) {
+    return;
+  }
+  grid.addEventListener("wheel", (e) => {
+    if (grid.scrollWidth <= grid.clientWidth) {
+      return;
+    }
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+      return;
+    }
+    grid.scrollLeft += e.deltaY;
+    e.preventDefault();
+  }, { passive: false });
+  let touchX = null;
+  let touchStartScroll = 0;
+  grid.addEventListener("touchstart", (e) => {
+    if (grid.scrollWidth <= grid.clientWidth) {
+      return;
+    }
+    touchX = e.touches[0].clientX;
+    touchStartScroll = grid.scrollLeft;
+  }, { passive: true });
+  grid.addEventListener("touchmove", (e) => {
+    if (touchX === null) {
+      return;
+    }
+    const x = e.touches[0].clientX;
+    const dx = x - touchX;
+    if (Math.abs(dx) < 12) {
+      return;
+    }
+    grid.scrollLeft = touchStartScroll - dx;
+    e.preventDefault();
+  }, { passive: false });
+  const endTouch = () => {
+    touchX = null;
+  };
+  grid.addEventListener("touchend", endTouch, { passive: true });
+  grid.addEventListener("touchcancel", endTouch, { passive: true });
+}
+
 // src/js/main.js
 var DIRECTION_ROWS_SAFE = ["up", "down", "left", "right", "upleft", "upright", "downleft", "downright"];
 var _a;
@@ -2074,6 +3093,13 @@ if (statusFaceEl) {
   face.el.id = "status-face";
 }
 initShell({ document, face });
+var _a2;
+if (isMultiRobotMode()) {
+  initMultiRobot(ubit);
+  (_a2 = document.getElementById("btn_connect")) == null ? void 0 : _a2.addEventListener("click", () => {
+    notif_info("Multi-Robot mode is ON - connect robots from the cards at the top.");
+  });
+}
 gamepad.stage.onOrientationChange = () => {
   if (!gamepad.editMode) {
     gamepad.refreshLayout();
@@ -2207,9 +3233,9 @@ var externalInput = createExternalInput({
 });
 start((sample) => {
   externalInput.sample(sample);
-  for (const el of gamepad.registeredElements) {
-    if (el.type === "GamepadJoystick") {
-      gamepad.setJoystickAxes(el.id, sample.axes.x, sample.axes.y);
+  for (const el2 of gamepad.registeredElements) {
+    if (el2.type === "GamepadJoystick") {
+      gamepad.setJoystickAxes(el2.id, sample.axes.x, sample.axes.y);
     }
   }
   const testEl = document.getElementById("controller-test-input");
@@ -2288,16 +3314,16 @@ setInterval(() => {
   }
 }, 20);
 function bindToggle(id, storageKey, apply, defaultValue) {
-  const el = document.querySelector(`.settings-dialog #${id}`);
-  if (!el) {
+  const el2 = document.querySelector(`.settings-dialog #${id}`);
+  if (!el2) {
     return;
   }
   if (localStorage.getItem(storageKey) === null) {
     localStorage.setItem(storageKey, defaultValue);
   }
-  el.checked = localStorage.getItem(storageKey) == "true";
-  apply(el.checked);
-  el.addEventListener("change", (v) => {
+  el2.checked = localStorage.getItem(storageKey) == "true";
+  apply(el2.checked);
+  el2.addEventListener("change", (v) => {
     localStorage.setItem(storageKey, v.target.checked);
     apply(v.target.checked);
   });
@@ -2476,7 +3502,7 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
     }
     const isStick = kind === "joystick";
     const id = isStick ? "stick" : kind;
-    const exists = gamepad.registeredElements.some((el) => el.id === id);
+    const exists = gamepad.registeredElements.some((el2) => el2.id === id);
     if (exists) {
       notif_warn(`A control "${id}" is already on this layout.`);
       addSelect.value = "";
@@ -2566,5 +3592,33 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
   }
   if (helperBtn) {
     helperBtn.addEventListener("click", () => document.getElementById("btn_connect").click());
+  }
+}
+{
+  const toggle = document.querySelector(".settings-dialog #enable-multi-robot");
+  const playersEl = document.getElementById("multi-robot-players");
+  if (toggle) {
+    toggle.checked = isMultiRobotMode();
+    toggle.addEventListener("change", (v) => {
+      const on = v.target.checked;
+      setMultiRobotMode(on);
+      if (on) {
+        document.getElementById("robot-bar").hidden = false;
+        document.getElementById("robot-grid").hidden = false;
+        initMultiRobot(ubit);
+        notif_info("Multi-Robot mode ON - connect robots from the cards at the top.");
+      } else {
+        document.getElementById("robot-bar").hidden = true;
+        document.getElementById("robot-grid").hidden = true;
+        if (playersEl) {
+          playersEl.innerHTML = "";
+        }
+        teardownMultiRobot();
+        notif_info("Multi-Robot mode OFF.");
+      }
+    });
+    const onAtBoot = isMultiRobotMode();
+    document.getElementById("robot-bar").hidden = !onAtBoot;
+    document.getElementById("robot-grid").hidden = !onAtBoot;
   }
 }

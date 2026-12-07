@@ -16,9 +16,13 @@
         <link href="https://fonts.googleapis.com/css2?family=Kufam:wght@400;500;600&display=swap" rel="stylesheet">
     </head>
     <body class="disconnected-help">
+        <!-- 2.2.0: robot cards bar (hidden unless Multi-Robot mode is ON) -->
+        <div id="robot-bar" class="robot-bar" hidden></div>
+        <div id="robot-grid" class="robot-grid" hidden></div>
+
         <div class="app-info">
             <h1>CONTROLLER-BIT gamepad</h1>
-            <span class="version">2.1.5</span>
+            <span class="version">2.4.4</span>
         </div>
 
         <button title="Show settings dialog" class="settings-button" id="btn_show_settings">
@@ -129,6 +133,17 @@
                             <button type="button" class="theme-chip" data-mode="light">Light</button>
                             <button type="button" class="theme-chip" data-mode="dark">Dark</button>
                         </div>
+                    </div>
+
+                    <!-- 2.2.0: Multi-Robot Mode (PLAN §4.7/§2.10) -->
+                    <div class="settings-section" id="section-multi-robot">
+                        <h2 class="settings-section-title">Multi-Robot</h2>
+                        <label class="form-control form-cb" for="enable-multi-robot">
+                            <input type="checkbox" name="enable-multi-robot" id="enable-multi-robot">
+                            Multi-Robot mode (one controller per robot)
+                        </label>
+                        <p class="remap-hint">When ON, connect any number of robots from the cards at the top. Each robot is driven by its own controller, with its own bindings, layout and settings. Touch controls are disabled in this mode.</p>
+                        <div id="multi-robot-players" class="multi-robot-players"></div>
                     </div>
                 </form>
             </div>
