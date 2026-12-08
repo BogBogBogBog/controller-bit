@@ -71,12 +71,14 @@ class BluetoothService {
         this.gattEventQueue.length = 0;
     }
 
-    /* Per-connection pump (was one global setInterval). Starts on connect,
-     * cleared on disconnect - no cross-traffic between robots. */
-    startPump() {
+    /* takes the owning connection's liveness check - service instances
+     * have no isConnected of their own (2.4.6: an interval that throws
+     * 'isConnected is not a function' would silently kill the pump). */
+    startPump(isConnectedFn) {
         if (this.pumpInterval) { return; }
         this.pumpInterval = setInterval(() => {
-            if (!this.isConnected()) {
+            const alive = typeof isConnectedFn === "function" ? isConnectedFn() : true;
+            if (!alive) {
                 clearInterval(this.pumpInterval);
                 this.pumpInterval = null;
                 return;
@@ -213,7 +215,7 @@ export class uBitBLE {
     #onConnect() {
         console.debug("Device connected");
         /* start THIS connection's queue pump */
-        if (this.eventService) { this.eventService.startPump(); }
+        if (this.eventService) { this.eventService.startPump(() => this.isConnected()); }
         for (let i = 0; i < this.onConnectCallback.length; i++) {
             this.onConnectCallback[i](this.slotId);
         }
@@ -241,6 +243,44 @@ export class uBitBLE {
         }
     }
 
+    /**
+     * Re-attach a remembered device (auto-reconnect, PLAN 2.8/E3). Same
+     * service setup as searchDevice but without requestDevice - the device
+     * object comes from navigator.bluetooth.getDevices().
+     */
+    async reattach(device) {
+        this.device = device;
+        this.device.addEventListener("gattserverdisconnected", (e) => this.#onDisconnect(e));
+        console.log("Reconnecting to device", this.device.name, this.device.id);
+
+        console.debug("Connection to GATT server...");
+        const server = await this.device.gatt.connect()
+
+        console.debug("Getting services...");
+        try {
+            const eventService = await EventService.getService(server);
+            this.eventService = eventService;
+            this.eventServiceAvailable = true;
+        } catch (e) {
+            this.eventServiceAvailable = false;
+            console.debug("Could not get EventService");
+        }
+        try {
+            const uartService = await UartService.getService(server);
+            this.uartService = uartService;
+            for (let i = 0; i < this.uartTxHandlers.length; i++) {
+                this.uartService.onUartTx(this.uartTxHandlers[i]);
+            }
+            this.uartServiceAvailable = true;
+        } catch (e) {
+            this.uartServiceAvailable = false;
+            console.debug("Could not get UartService");
+        }
+
+        /* pump starts AFTER services exist (see searchDevice) */
+        this.#onConnect();
+    }
+
     async searchDevice() {
         this.device = await navigator.bluetooth.requestDevice({
             filters: [{namePrefix: "BBC micro:bit"}],
@@ -251,8 +291,6 @@ export class uBitBLE {
 
         console.debug("Connection to GATT server...");
         const server = await this.device.gatt.connect()
-
-        this.#onConnect();
 
         console.debug("Getting services...");
 
@@ -278,6 +316,15 @@ export class uBitBLE {
             console.debug("Could not get UartService", e)
             notif_info("Connected device's firmware does not support bluetooth UartService, joysticks won't work.");
         }
+
+        /* #onConnect AFTER services exist: the per-connection queue pump
+         * starts on the real EventService instance, and connect callbacks
+         * see eventServiceAvailable. (2.2.0 regression: #onConnect fired
+         * before the services were fetched, so the pump never started and
+         * queued writes never drained - connect worked, control didn't.
+         * The original repo used an always-running global pump and had no
+         * such race.) */
+        this.#onConnect();
     }
 
     sendEvent(event_type, event_value) {
