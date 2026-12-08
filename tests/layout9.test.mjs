@@ -1,9 +1,19 @@
 /*
- * Layout 9 (Joystick+Joystick) UART stream E2E.
- * User report: "the joystick layout doesnt work just for the touch stick".
- * Boots the real bundle in SINGLE mode, connects a fake micro:bit, selects
- * layout 9, drives the touch sticks, and asserts x:/y: UART bytes reach the
- * device. Also verifies the multi-mode UART gate (E12: no UART in multi).
+ * Touch stick -> MES_DPAD tests (2.4.9, user: "convert to mes dpad first
+ * before sending not send the uart").
+ *
+ * The old contract (raw UART x:/y: frames, layout 9 only) is REPLACED:
+ * every touch joystick now converts its position to a direction sector and
+ * sends MES_DPAD button down/up over the EventService - the same protocol
+ * as the external controller. Works on any firmware that handles the
+ * microbit-gamepad DPAD events; no UART service needed.
+ *
+ * Covered:
+ *  - single mode, layout 9: drag right stick -> MES_DPAD bytes on the wire
+ *  - release -> up events
+ *  - layout 4's "stick" behaves identically
+ *  - direction bindings are honoured (sector -> controls)
+ *  - NO UART frames are sent anymore (the old contract is gone)
  */
 import "./helpers/dom-stub.mjs";
 import { register } from "node:module";
@@ -16,7 +26,7 @@ import { JSDOM } from "jsdom";
 
 const APP = fs.readFileSync("dist/app.js", "utf8");
 const HTML = fs.readFileSync("dist/index.html", "utf8");
-const UART_RX = "e95d..."; // not needed for matching; we match on payload text
+const CLIENT_EVENT = "e95d5404-251d-470a-a062-fa1922dfa9a8";
 
 function makeUbit(written) {
     let connected = false;
@@ -27,8 +37,8 @@ function makeUbit(written) {
             getCharacteristic: async (charUuid) => ({
                 uuid: charUuid,
                 writeValue: async (data) => {
-                    const bytes = data instanceof Uint8Array ? Array.from(data) : Array.from(new Uint8Array(data.buffer || data));
-                    written.push({ char: charUuid, text: String.fromCharCode(...bytes) });
+                    const u16 = new Uint16Array(data.buffer || data);
+                    written.push({ char: charUuid, bytes: Array.from(u16) });
                 },
                 startNotifications: async () => {},
                 addEventListener: () => {},
@@ -50,11 +60,12 @@ function makeUbit(written) {
 
 function stdButtons() { return Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })); }
 
-async function bootSingle(multiMode) {
+async function bootSingle(layout) {
     const dom = new JSDOM(HTML, { url: "https://x/", runScripts: "outside-only", pretendToBeVisual: true });
     const { window: w } = dom;
     const d = w.document;
-    w.localStorage.setItem("multiRobotMode", multiMode ? "true" : "false");
+    w.localStorage.setItem("multiRobotMode", "false");
+    if (layout) { w.localStorage.setItem("gamepadLayout", layout); }
     w.matchMedia = (q) => ({ matches: false, addEventListener() {}, addListener() {} });
     w.requestAnimationFrame = (cb) => setTimeout(cb, 16);
     w.cancelAnimationFrame = (id) => clearTimeout(id);
@@ -68,67 +79,102 @@ async function bootSingle(multiMode) {
         }
         return e;
     };
-    return { w, d };
+    /* touchstart path calls navigator.vibrate - stub it for jsdom */
+    if (!w.navigator.vibrate) { Object.defineProperty(w.navigator, "vibrate", { value: () => true, configurable: true }); }
+    /* bluetooth must exist BEFORE eval: the connect handler reads it */
+    const written = [];
+    const device = makeUbit(written);
+    let resolveChooser;
+    try {
+        w.navigator.bluetooth = {
+            requestDevice: () => new Promise((res) => { resolveChooser = res; }),
+        };
+    } catch (e) {
+        Object.defineProperty(w.navigator, "bluetooth", {
+            value: { requestDevice: () => new Promise((res) => { resolveChooser = res; }) },
+            configurable: true,
+        });
+    }
+    w.eval(APP);
+    await new Promise((r) => setTimeout(r, 300));
+    return {
+        w, d, written,
+        async connect() {
+            d.getElementById("btn_connect").click();
+            await new Promise((r) => setTimeout(r, 80));
+            if (typeof resolveChooser !== "function") {
+                throw new Error("requestDevice was not invoked by the Connect click");
+            }
+            resolveChooser(device);
+            await new Promise((r) => setTimeout(r, 450));
+            assert.ok(w.ubit.isConnected(), "ubit did not connect");
+        },
+    };
 }
 
-test("L9: touch stick drag sends x:/y: UART bytes (single mode)", async () => {
-    const { w, d } = await bootSingle(false);
-    const written = [];
-    const device = makeUbit(written);
-    let chooserResolve = null;
-    w.navigator.bluetooth = {
-        requestDevice: async () => new Promise((res) => { chooserResolve = res; }),
-    };
+const dpadEvents = (written) =>
+    written.filter((x) => x.char === CLIENT_EVENT).map((x) => x.bytes);
 
-    w.eval(APP);
-    await new Promise((r) => setTimeout(r, 300));
+test("STICK: layout 9 touch stick sends MES_DPAD events (not UART)", async () => {
+    const app = await bootSingle("9");
+    await app.connect();
+    const { w } = app;
 
-    /* connect the robot (single-mode CONNECT button) */
-    d.getElementById("btn_connect").click();
-    await new Promise((r) => setTimeout(r, 50));
-    chooserResolve(device);
-    await new Promise((r) => setTimeout(r, 400));
-    assert.ok(w.ubit.isConnected(), "ubit did not connect");
+    /* drag the right stick rightwards: normalised x=+80 -> sector "right"
+     * DEFAULT_DIRECTION_MAP right = ["D"] -> DPAD D-down (1104, 7) */
+    w.gamepad.handleTouchEventCallbacks({ id: "right", action: "touchmove", type: "GamepadJoystick", x: 80, y: 0 });
+    await new Promise((r) => setTimeout(r, 120));
+    w.gamepad.handleTouchEventCallbacks({ id: "right", action: "touchmove", type: "GamepadJoystick", x: 85, y: 0 });
+    await new Promise((r) => setTimeout(r, 160));
 
-    /* select layout 9 through the settings dropdown */
-    const layoutSel = d.querySelector(".settings-dialog #layout");
-    layoutSel.value = "9";
-    layoutSel.dispatchEvent(new w.Event("change"));
-    await new Promise((r) => setTimeout(r, 100));
-
-    /* drive the touch sticks: the app listens for touch events with
-     * id "left" (y) and "right" (x). Fire through the gamepad callback
-     * API the same way the canvas elements do. */
-    w.gamepad.handleTouchEventCallbacks({ id: "right", action: "touchmove", type: "GamepadJoystick", x: 420, y: 200 });
-    w.gamepad.handleTouchEventCallbacks({ id: "left", action: "touchmove", type: "GamepadJoystick", x: 200, y: 260 });
-    /* the UART interval sends x then y every 20ms alternating */
-    await new Promise((r) => setTimeout(r, 150));
-
-    const uartWrites = written.filter((x) => x.text && x.text.startsWith("x:") || (x.text && x.text.startsWith("y:")));
-    assert.ok(written.some((x) => x.text && x.text.startsWith("x:")), `no x: UART frame sent (writes: ${JSON.stringify(written.slice(0, 4))})`);
-    assert.ok(written.some((x) => x.text && x.text.startsWith("y:")), "no y: UART frame sent");
+    const ev = dpadEvents(app.written);
+    assert.ok(ev.length >= 1, "no MES_DPAD events from touch stick");
+    assert.ok(ev.some((b) => b[0] === 1104 && b[1] === 7), `expected D-down (1104,7), got ${JSON.stringify(ev)}`);
 });
 
-test("L9: multi mode - UART joystick stream must NOT run (E12)", async () => {
-    const { w, d } = await bootSingle(true);
-    const written = [];
-    const device = makeUbit(written);
+test("STICK: stick release sends the up events", async () => {
+    const app = await bootSingle("9");
+    await app.connect();
+    const { w } = app;
 
-    w.eval(APP);
-    await new Promise((r) => setTimeout(r, 300));
+    /* layout 9: LEFT stick is the y-axis (lockX) - up = A */
+    w.gamepad.handleTouchEventCallbacks({ id: "left", action: "touchmove", type: "GamepadJoystick", x: 0, y: -80 });
+    await new Promise((r) => setTimeout(r, 60));
+    w.gamepad.handleTouchEventCallbacks({ id: "left", action: "touchmove", type: "GamepadJoystick", x: 0, y: -85 });
+    await new Promise((r) => setTimeout(r, 120));
+    w.gamepad.handleTouchEventCallbacks({ id: "left", action: "touchend", type: "GamepadJoystick" });
+    await new Promise((r) => setTimeout(r, 160));
 
-    /* simulate: multi mode + a connected robot + someone firing layout-9
-     * touch events. The stream must stay silent. */
-    w.ubit.device = device;
-    w.ubit.eventServiceAvailable = true;
-    /* force "connected" via reattach semantics: call sendUart directly and
-     * assert the app never does it from touch events */
-    const countBefore = written.length;
-    w.gamepad.handleTouchEventCallbacks({ id: "right", action: "touchmove", type: "GamepadJoystick", x: 420, y: 200 });
-    w.gamepad.handleTouchEventCallbacks({ id: "left", action: "touchmove", type: "GamepadJoystick", x: 200, y: 260 });
-    await new Promise((r) => setTimeout(r, 150));
-    const appDriven = written.slice(countBefore).filter((x) => x.text && (x.text.startsWith("x:") || x.text.startsWith("y:")));
-    assert.equal(appDriven.length, 0, "multi mode still streams UART joystick frames (E12 violated)");
+    const ev = dpadEvents(app.written);
+    assert.ok(ev.some((b) => b[1] === 1), "A-down (1104,1) missing on stick up-drag");
+    assert.ok(ev.some((b) => b[1] === 2), "A-up (1104,2) missing on release");
+});
+
+test("STICK: layout 4 'stick' works the same way", async () => {
+    const app = await bootSingle("4");
+    await app.connect();
+    const { w } = app;
+
+    w.gamepad.handleTouchEventCallbacks({ id: "stick", action: "touchmove", type: "GamepadJoystick", x: -80, y: 0 }); // left -> C
+    await new Promise((r) => setTimeout(r, 60));
+    w.gamepad.handleTouchEventCallbacks({ id: "stick", action: "touchmove", type: "GamepadJoystick", x: -85, y: 0 });
+    await new Promise((r) => setTimeout(r, 120));
+
+    const ev = dpadEvents(app.written);
+    assert.ok(ev.some((b) => b[0] === 1104 && b[1] === 5), `layout 4 stick did not send C-down (1104,5), got ${JSON.stringify(ev)}`);
+});
+
+test("STICK: no UART frames are sent anymore", async () => {
+    const app = await bootSingle("9");
+    await app.connect();
+    const { w } = app;
+
+    w.gamepad.handleTouchEventCallbacks({ id: "right", action: "touchmove", type: "GamepadJoystick", x: 80, y: 0 });
+    await new Promise((r) => setTimeout(r, 200));
+
+    /* the UART RX characteristic must never receive frames from sticks */
+    const uartFrames = app.written.filter((x) => x.char.startsWith("6e400002"));
+    assert.equal(uartFrames.length, 0, "UART frames still being sent");
 });
 
 setTimeout(() => process.exit(0), 25000);

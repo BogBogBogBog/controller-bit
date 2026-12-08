@@ -394,12 +394,17 @@ test("FIX 1+2: GATT queue is FIFO and dead writes are caught", () => {
     assert.ok(ubit.includes("flushGattEventQueue"), "disconnect must flush the queue");
 });
 
-test("FIX 4: UART stream is gated to layout 9 only", () => {
+test("FIX 4 (2.4.9): touch sticks convert to MES_DPAD, UART stream removed", () => {
     const main = fs.readFileSync(path.join(ROOT, "src", "js", "main.js"), "utf8");
-    // the touch->UART handler must bail unless the current layout is 9
-    const handler = main.match(/UART joystick stream[\s\S]*?gamepad\.onTouchEvent\(([\s\S]*?)\}\);/);
-    assert.ok(handler, "UART handler block not found");
-    assert.ok(handler[1].includes('currentLayoutId !== "9"'), "UART not gated to layout 9");
+    // the user-directed contract change: sticks speak MES_DPAD over the
+    // EventService, no UART service required anymore
+    assert.ok(main.includes("touchStickSendSector"), "MES_DPAD stick conversion missing");
+    assert.ok(main.includes("directionOf"), "stick must convert position via directionOf");
+    assert.ok(!main.includes("gamepadJoysickState"), "old UART stick state must be gone");
+    assert.ok(!/sendUart\(`x:/.test(main), "raw UART x: stream must be removed");
+    assert.ok(!/sendUart\(`y:/.test(main), "raw UART y: stream must be removed");
+    // binding-aware: the conversion resolves controls through the user's bindings
+    assert.ok(main.includes("getDirectionControls"), "stick must honour direction bindings");
 });
 
 test("FIX 5/6: overrides are per-orientation and clamp uses live aspect bounds", () => {

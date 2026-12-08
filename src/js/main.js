@@ -300,44 +300,67 @@ ubit.onDisconnect(() => {
 });
 
 
-/* UART joystick stream - layout 9 ONLY (FIX.md #4: enforce the guard so a
- * user-added joystick in another layout can never feed the UART stream,
- * which would fight the MES_DPAD firmware). Touch joystick elements have
- * ids "left"/"right" in layout 9; layout 4's element is "stick". Touch
- * events carry x/y; the external controller stick sends discrete events
- * only (PLAN 2.19). */
-let gamepadJoysickState = {};
-let uartGapWarned = false;   // one-time notice (2.4.8): a stick that moves
-                             // but sends nothing is indistinguishable from
-                             // a silent GATT failure to the user
+/* Touch stick -> MES_DPAD (2.4.9, user: "convert to mes dpad first before
+ * sending not send the uart").
+ *
+ * The original repo streamed raw UART frames (x:/y:) for layout 9, which
+ * needs special firmware. Our sticks now speak the SAME protocol as the
+ * external controller: position -> direction sector -> MES_DPAD button
+ * down/up via the standard direction bindings. Works for every layout
+ * with a joystick (4's "stick", 9's "left"/"right", editor-added sticks)
+ * and honours the user's direction bindings. */
+let stickSector = null;      // current accepted sector of the touch stick
+let stickPending = null;     // candidate sector (hysteresis, PLAN 4.5)
+let stickPendingCount = 0;
+
+function touchStickSendSector(newSector, oldSector) {
+    if (!ubit.isConnected()) { return; }
+    /* release the old sector's controls first (matches external-input) */
+    const oldControls = oldSector ? getDirectionControls(oldSector) : [];
+    for (const controlId of oldControls) {
+        if (!getDirectionControls(newSector).includes(controlId)) {
+            const code = CONTROL_CODES[controlId];
+            if (code) { ubit.sendEvent(MESEvents.MES_DPAD_CONTROLLER_ID, code.up); }
+        }
+    }
+    const newControls = newSector ? getDirectionControls(newSector) : [];
+    for (const controlId of newControls) {
+        const code = CONTROL_CODES[controlId];
+        if (code) { ubit.sendEvent(MESEvents.MES_DPAD_CONTROLLER_ID, code.down); }
+    }
+}
+
 gamepad.onTouchEvent(e => {
-    if (gamepad.currentLayoutId !== "9") { return; }
-    if (e.id === "right") {
-        gamepadJoysickState.x = e.x;
+    if (e.type !== "GamepadJoystick") { return; }         // buttons have their own path
+    if (e.action !== "touchmove" && e.action !== "touchend") { return; }
+
+    if (e.action === "touchend") {
+        /* stick released: release everything the sector held */
+        touchStickSendSector(null, stickSector);
+        stickSector = null; stickPending = null; stickPendingCount = 0;
+        return;
     }
-    if (e.id === "left") {
-        gamepadJoysickState.y = e.y;
+
+    /* e.x / e.y are normalised -100..100 from the joystick element */
+    const nx = (typeof e.x === "number" ? e.x : 0) / 100;
+    const ny = (typeof e.y === "number" ? e.y : 0) / 100;
+    const dir = controller.directionOf(nx, ny, 0.30);
+    if (dir === stickSector) { stickPending = null; stickPendingCount = 0; return; }
+
+    /* hysteresis: accept after 2 consecutive polls in the new sector */
+    if (dir === stickPending) {
+        stickPendingCount++;
+    } else {
+        stickPending = dir;
+        stickPendingCount = 1;
     }
-    /* the stick moved but this robot cannot receive UART frames - tell the
-     * user once instead of swallowing the failure in console.debug */
-    if ((e.id === "right" || e.id === "left") && ubit.isConnected()
-        && !ubit.uartServiceAvailable && !uartGapWarned) {
-        uartGapWarned = true;
-        notif_warn("This robot's firmware has no UART service - the joysticks cannot send data. Buttons still work. Re-flash the robot with the UART-enabled firmware.");
+    if (stickPendingCount >= 2 || dir === null) {
+        const old = stickSector;
+        stickSector = dir;
+        stickPending = null; stickPendingCount = 0;
+        touchStickSendSector(dir, old);
     }
 });
-
-let i = 0;
-setInterval(() => {
-    if ((i==0) && gamepadJoysickState.hasOwnProperty("x")) {
-        ubit.sendUart(`x:${gamepadJoysickState.x}\n`);
-    }
-    if ((i==1) && gamepadJoysickState.hasOwnProperty("y")) {
-        ubit.sendUart(`y:${gamepadJoysickState.y}\n`);
-    }
-    i++;
-    if (i>1) { i = 0; }
-}, 20);
 
 /* ------------------------------------------------------------ settings UI */
 
