@@ -307,6 +307,9 @@ ubit.onDisconnect(() => {
  * events carry x/y; the external controller stick sends discrete events
  * only (PLAN 2.19). */
 let gamepadJoysickState = {};
+let uartGapWarned = false;   // one-time notice (2.4.8): a stick that moves
+                             // but sends nothing is indistinguishable from
+                             // a silent GATT failure to the user
 gamepad.onTouchEvent(e => {
     if (gamepad.currentLayoutId !== "9") { return; }
     if (e.id === "right") {
@@ -314,6 +317,13 @@ gamepad.onTouchEvent(e => {
     }
     if (e.id === "left") {
         gamepadJoysickState.y = e.y;
+    }
+    /* the stick moved but this robot cannot receive UART frames - tell the
+     * user once instead of swallowing the failure in console.debug */
+    if ((e.id === "right" || e.id === "left") && ubit.isConnected()
+        && !ubit.uartServiceAvailable && !uartGapWarned) {
+        uartGapWarned = true;
+        notif_warn("This robot's firmware has no UART service - the joysticks cannot send data. Buttons still work. Re-flash the robot with the UART-enabled firmware.");
     }
 });
 
