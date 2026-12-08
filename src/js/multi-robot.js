@@ -266,10 +266,9 @@ function wireSlotInput(slot) {
             return kind === "button" ? controlForButton(prof, key) : controlsForDirection(prof, key);
         },
     });
-    /* assign the first free pad to this slot automatically (first-come wins) */
-    const pads = listPads();
-    const free = pads.find((p) => !p.assignedSlot);
-    if (free) { controller.assignPad(free.index, slot.id); slot.controllerIndex = free.index; }
+    /* assign the first free pad to this slot automatically (first-come
+     * wins) - through the same guarded path as onGamepadsChanged */
+    autoAssignPads();
 }
 
 /* ------------------------------------------------------- layout sync */
@@ -285,8 +284,13 @@ function syncBarHeight() {
 /* ------------------------------------------------------- per-player settings */
 
 let rendered = false;
+let lastAddClick = 0;   // one slot per click gesture (see the Add handler)
+let rendering = false;  // re-entrancy guard: a nested render double-appends cards
 
 function renderAll() {
+    if (rendering) { return; }
+    rendering = true;
+    try {
     const bar = document.getElementById("robot-bar");
     const grid = document.getElementById("robot-grid");
     if (!bar || !grid) { return; }
@@ -362,6 +366,12 @@ function renderAll() {
              * slot. Connecting is a separate, deliberate tap on that card's
              * Connect button (requestDevice needs its own user gesture and
              * blocks the chooser if fired from here). */
+            /* one slot per gesture: createSlot -> onSlotsChanged -> renderAll
+             * rebuilds this bar mid-click, and a re-dispatched click would
+             * create two slots from one tap (found by the two-robot E2E) */
+            const now = Date.now();
+            if (now - lastAddClick < 300) { return; }
+            lastAddClick = now;
             const slot = createSlot();
             /* scroll the new card into view, so it never looks like nothing
              * happened (was: card added off-screen) */
@@ -376,9 +386,34 @@ function renderAll() {
     }
 
     rendered = true;
+    } finally {
+    rendering = false;
+    }
 }
 
 /* ------------------------------------------------------- lifecycle (main) */
+
+/* Pad auto-assignment, guarded against re-entrancy: assignPad fires
+ * onGamepadsChanged synchronously and this handler listens to that event -
+ * without the guard, assignment re-triggers itself until the stack blows
+ * (2.4.6 regression found by the two-robot E2E test). */
+let assigning = false;
+function autoAssignPads() {
+    if (assigning) { return; }
+    assigning = true;
+    try {
+        const pads = listPads();
+        for (const p of pads) {
+            if (p.assignedSlot) { continue; }
+            const freeSlot = allSlots().find((s) => s.controllerIndex === null);
+            if (!freeSlot) { break; }
+            freeSlot.controllerIndex = p.index;   // claim FIRST, then bind
+            controller.assignPad(p.index, freeSlot.id);
+        }
+    } finally {
+        assigning = false;
+    }
+}
 
 export function initMultiRobot(singleUbit) {
     document.body.classList.add("multi-robot");
@@ -434,33 +469,13 @@ export function initMultiRobot(singleUbit) {
          * (browsers remember pads) must drive the robot the moment the
          * robot connects, so the assignment is made as soon as the pad
          * exists. (User bug: pad connected but no action.) */
-        const pads = listPads();
-        for (const p of pads) {
-            if (!p.assignedSlot) {
-                const freeSlot = allSlots().find((s) => s.controllerIndex === null);
-                if (freeSlot) {
-                    controller.assignPad(p.index, freeSlot.id);
-                    freeSlot.controllerIndex = p.index;
-                }
-            }
-        }
+        autoAssignPads();
         renderAll();
     });
 
     /* same pass once at boot: a pad may already be present before any
      * gamepadconnected event fires (lazy reporting, FIX.md #10) */
-    {
-        const pads = listPads();
-        for (const p of pads) {
-            if (!p.assignedSlot) {
-                const freeSlot = allSlots().find((s) => s.controllerIndex === null);
-                if (freeSlot) {
-                    controller.assignPad(p.index, freeSlot.id);
-                    freeSlot.controllerIndex = p.index;
-                }
-            }
-        }
-    }
+    autoAssignPads();
 
     onSlotsChanged(renderAll);
     renderAll();
