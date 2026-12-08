@@ -32,7 +32,9 @@ export const CONTROL_CODES = {
 export const CONTROL_IDS = Object.keys(CONTROL_CODES);
 
 /* Default: physical button 0 (pad A/bottom) sends micro:bit A, and so on
- * across the standard mapping's face buttons; LB/RB/LT/RT send 1-4. */
+ * across the standard mapping's face buttons; LB/RB/LT/RT send 1-4.
+ * D-pad (12-15) mirrors the stick sectors so pads whose D-pad is the primary
+ * input (many Android BT pads, hat-axis devices) work out of the box. */
 export const DEFAULT_BUTTON_MAP = {
     "0": "A",   // pad A (bottom)      -> micro:bit A
     "1": "B",   // pad B (right)       -> micro:bit B
@@ -42,6 +44,10 @@ export const DEFAULT_BUTTON_MAP = {
     "5": "2",   // pad RB              -> micro:bit 2
     "6": "3",   // pad LT              -> micro:bit 3
     "7": "4",   // pad RT              -> micro:bit 4
+    "12": "A",  // pad D-pad up        -> micro:bit A (same as stick up)
+    "13": "B",  // pad D-pad down      -> micro:bit B (same as stick down)
+    "14": "C",  // pad D-pad left      -> micro:bit C (same as stick left)
+    "15": "D",  // pad D-pad right     -> micro:bit D (same as stick right)
 };
 
 /* Stick sectors fire the same BLE buttons the on-screen d-pad does. */

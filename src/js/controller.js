@@ -13,6 +13,7 @@
  *    hysteresis: 2 consecutive polls in a new sector (or 10-degree overshoot
  *    past the boundary) before switching
  */
+import { normalisePad } from "./pad-normalise.js";
 
 /* W3C standard mapping display names. */
 export const STANDARD_BUTTON_NAMES = {
@@ -299,23 +300,34 @@ export function listPads() {
 export function setSampleHandler(fn) { state.onSlotSample = fn; }
 
 /* Shared poll body: builds a sample for one pad. State (hysteresis, button
- * tracking) is per pad so two pads never fight over pendingCount. */
+ * tracking) is per pad so two pads never fight over pendingCount.
+ * Cross-platform (2.4.5): the pad is first NORMALISED to the W3C standard
+ * layout - Android BT pads report D-pads on a hat axis, triggers on axes,
+ * PlayStation/Nintendo pads in raw face order. Desktop and mobile then
+ * behave identically. */
 function samplePad(pad, dz, nintendo) {
     const ps = padStateFor(pad.index);
+    const norm = normalisePad(pad);
     const pressed = [];
-    for (let i = 0; i < pad.buttons.length; i++) {
-        const isDown = pad.buttons[i] && (pad.buttons[i].pressed || pad.buttons[i].value > 0.5);
+    for (let i = 0; i < 17; i++) {
+        const b = norm.buttons[i];
+        const isDown = !!(b && (b.pressed || b.value > 0.5));
         const logical = swappedIndex(i, nintendo);
         ps.lastButtons[logical] = isDown || ps.lastButtons[logical] || false;
         if (isDown) { pressed.push(logical); }
     }
     const physicalDown = {};
-    for (let i = 0; i < pad.buttons.length; i++) {
-        physicalDown[i] = !!(pad.buttons[i] && (pad.buttons[i].pressed || pad.buttons[i].value > 0.5));
+    for (let i = 0; i < 17; i++) {
+        const b = norm.buttons[i];
+        const isDown = !!(b && (b.pressed || b.value > 0.5));
+        /* Nintendo swap applies to the whole index space, so bindings and
+         * visuals see the same swapped-logical indices as pressedLogical -
+         * the printed-A-sends-micro:bit-A guarantee holds everywhere. */
+        physicalDown[swappedIndex(i, nintendo)] = isDown;
     }
 
-    const ax = pad.axes && pad.axes.length > 1 ? pad.axes[0] : 0;
-    const ay = pad.axes && pad.axes.length > 1 ? pad.axes[1] : 0;
+    const ax = norm.axes.x;
+    const ay = norm.axes.y;
     const dir = directionOf(ax, ay, dz);
     if (dir !== ps.lastDirection) {
         if (dir === ps.pendingDirection) {
