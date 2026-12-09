@@ -145,14 +145,16 @@ var init_uBit = __esm({
       flushGattEventQueue() {
         this.gattEventQueue.length = 0;
       }
-      /* Per-connection pump (was one global setInterval). Starts on connect,
-       * cleared on disconnect - no cross-traffic between robots. */
-      startPump() {
+      /* takes the owning connection's liveness check - service instances
+       * have no isConnected of their own (2.4.6: an interval that throws
+       * 'isConnected is not a function' would silently kill the pump). */
+      startPump(isConnectedFn) {
         if (this.pumpInterval) {
           return;
         }
         this.pumpInterval = setInterval(() => {
-          if (!this.isConnected()) {
+          const alive = typeof isConnectedFn === "function" ? isConnectedFn() : true;
+          if (!alive) {
             clearInterval(this.pumpInterval);
             this.pumpInterval = null;
             return;
@@ -217,8 +219,8 @@ var init_uBit = __esm({
         }
       }
       #onUartTx(e) {
-        for (let i2 = 0; i2 < this.handlers.length; i2++) {
-          this.handlers[i2]();
+        for (let i = 0; i < this.handlers.length; i++) {
+          this.handlers[i]();
         }
       }
       onUartTx(callback) {
@@ -261,17 +263,17 @@ var init_uBit = __esm({
         if (this.uartService) {
           this.uartService.stopPump();
         }
-        for (let i2 = 0; i2 < this.onDisconnectCallback.length; i2++) {
-          this.onDisconnectCallback[i2](this.slotId);
+        for (let i = 0; i < this.onDisconnectCallback.length; i++) {
+          this.onDisconnectCallback[i](this.slotId);
         }
       }
       #onConnect() {
         console.debug("Device connected");
         if (this.eventService) {
-          this.eventService.startPump();
+          this.eventService.startPump(() => this.isConnected());
         }
-        for (let i2 = 0; i2 < this.onConnectCallback.length; i2++) {
-          this.onConnectCallback[i2](this.slotId);
+        for (let i = 0; i < this.onConnectCallback.length; i++) {
+          this.onConnectCallback[i](this.slotId);
         }
       }
       onConnect(callbackFunction) {
@@ -292,6 +294,39 @@ var init_uBit = __esm({
           this.device.gatt.disconnect();
         }
       }
+      /**
+       * Re-attach a remembered device (auto-reconnect, PLAN 2.8/E3). Same
+       * service setup as searchDevice but without requestDevice - the device
+       * object comes from navigator.bluetooth.getDevices().
+       */
+      async reattach(device) {
+        this.device = device;
+        this.device.addEventListener("gattserverdisconnected", (e) => this.#onDisconnect(e));
+        console.log("Reconnecting to device", this.device.name, this.device.id);
+        console.debug("Connection to GATT server...");
+        const server = await this.device.gatt.connect();
+        console.debug("Getting services...");
+        try {
+          const eventService = await EventService.getService(server);
+          this.eventService = eventService;
+          this.eventServiceAvailable = true;
+        } catch (e) {
+          this.eventServiceAvailable = false;
+          console.debug("Could not get EventService");
+        }
+        try {
+          const uartService = await UartService.getService(server);
+          this.uartService = uartService;
+          for (let i = 0; i < this.uartTxHandlers.length; i++) {
+            this.uartService.onUartTx(this.uartTxHandlers[i]);
+          }
+          this.uartServiceAvailable = true;
+        } catch (e) {
+          this.uartServiceAvailable = false;
+          console.debug("Could not get UartService");
+        }
+        this.#onConnect();
+      }
       async searchDevice() {
         this.device = await navigator.bluetooth.requestDevice({
           filters: [{ namePrefix: "BBC micro:bit" }],
@@ -301,7 +336,6 @@ var init_uBit = __esm({
         console.log("Connected to new device", this.device.name, this.device.id);
         console.debug("Connection to GATT server...");
         const server = await this.device.gatt.connect();
-        this.#onConnect();
         console.debug("Getting services...");
         try {
           const eventService = await EventService.getService(server);
@@ -315,8 +349,8 @@ var init_uBit = __esm({
         try {
           const uartService = await UartService.getService(server);
           this.uartService = uartService;
-          for (let i2 = 0; i2 < this.uartTxHandlers.length; i2++) {
-            this.uartService.onUartTx(this.uartTxHandlers[i2]);
+          for (let i = 0; i < this.uartTxHandlers.length; i++) {
+            this.uartService.onUartTx(this.uartTxHandlers[i]);
           }
           this.uartServiceAvailable = true;
         } catch (e) {
@@ -324,6 +358,7 @@ var init_uBit = __esm({
           console.debug("Could not get UartService", e);
           notif_info("Connected device's firmware does not support bluetooth UartService, joysticks won't work.");
         }
+        this.#onConnect();
       }
       sendEvent(event_type, event_value) {
         if (this.isConnected() && this.eventServiceAvailable) {
@@ -488,8 +523,16 @@ var init_bindings = __esm({
       // pad RB              -> micro:bit 2
       "6": "3",
       // pad LT              -> micro:bit 3
-      "7": "4"
+      "7": "4",
       // pad RT              -> micro:bit 4
+      "12": "A",
+      // pad D-pad up        -> micro:bit A (same as stick up)
+      "13": "B",
+      // pad D-pad down      -> micro:bit B (same as stick down)
+      "14": "C",
+      // pad D-pad left      -> micro:bit C (same as stick left)
+      "15": "D"
+      // pad D-pad right     -> micro:bit D (same as stick right)
     };
     DEFAULT_DIRECTION_MAP = {
       "up": ["A"],
@@ -1095,9 +1138,9 @@ var CanvasStage = class {
   getTarget(x, y) {
     x *= this.#dpi;
     y *= this.#dpi;
-    for (let i2 = 0; i2 < this.#elements.length; i2++) {
-      if (this.#elements[i2] instanceof TouchElement && this.#elements[i2].collides(this.#ctx, x, y)) {
-        return this.#elements[i2];
+    for (let i = 0; i < this.#elements.length; i++) {
+      if (this.#elements[i] instanceof TouchElement && this.#elements[i].collides(this.#ctx, x, y)) {
+        return this.#elements[i];
       }
     }
   }
@@ -1106,11 +1149,11 @@ var CanvasStage = class {
    * gamepad or kill the repaint chain (the v2.0.5 lesson). */
   drawElements() {
     this.#ctx.clearRect(0, 0, this.#width * this.#dpi, this.#height * this.#dpi);
-    for (let i2 = 0; i2 < this.#elements.length; i2++) {
+    for (let i = 0; i < this.#elements.length; i++) {
       try {
-        this.#elements[i2].draw(this.#ctx);
+        this.#elements[i].draw(this.#ctx);
       } catch (e) {
-        console.error("control draw failed:", this.#elements[i2].id, e);
+        console.error("control draw failed:", this.#elements[i].id, e);
       }
     }
     if (this.showTouches) {
@@ -1127,9 +1170,9 @@ var CanvasStage = class {
   drawTouches(e) {
     const colors = ["200, 0, 0", "0, 200, 0", "0, 0, 200", "200, 200, 0", "200, 200, 200"];
     const ids = Object.keys(this.touches);
-    for (let i2 = 0; i2 < ids.length; i2++) {
-      const touch = this.touches[ids[i2]];
-      const color = colors[i2 % colors.length];
+    for (let i = 0; i < ids.length; i++) {
+      const touch = this.touches[ids[i]];
+      const color = colors[i % colors.length];
       this.#ctx.beginPath();
       this.#ctx.arc(touch.x * this.#dpi, touch.y * this.#dpi, 20 * this.#dpi, 0, 2 * Math.PI, true);
       this.#ctx.fillStyle = `rgba(${color}, 0.2)`;
@@ -1146,9 +1189,9 @@ var CanvasStage = class {
   }
   /* Remove a element from the stage by id */
   removeElementById(id) {
-    for (let i2 = 0; i2 < this.#elements.length; i2++) {
-      if (id === this.#elements[i2].id) {
-        this.#elements.splice(i2, 1);
+    for (let i = 0; i < this.#elements.length; i++) {
+      if (id === this.#elements[i].id) {
+        this.#elements.splice(i, 1);
         return;
       }
     }
@@ -1636,8 +1679,8 @@ var Gamepad = class {
     }
     e.preventDefault();
     const typedict = { "touchstart": "start", "touchend": "end", "touchcancel": "end", "touchmove": "move" };
-    for (let i2 = 0; i2 < e.changedTouches.length; i2++) {
-      let touch = e.changedTouches[i2];
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      let touch = e.changedTouches[i];
       this.processGamepadTouchEvent({
         x: touch.clientX,
         y: touch.clientY,
@@ -1679,8 +1722,8 @@ var Gamepad = class {
   debugTouches() {
     let s = "";
     if (this.showDebug) {
-      for (const [i2, t] of Object.entries(this.#touches)) {
-        s += `[${i2}] `;
+      for (const [i, t] of Object.entries(this.#touches)) {
+        s += `[${i}] `;
         if (t.hasOwnProperty("x")) {
           s += `x: ${Math.round(t.x, 2)}, y: ${Math.round(t.y)},`;
         }
@@ -1699,8 +1742,8 @@ var Gamepad = class {
         console.error(e2);
       }
     }
-    for (let i2 = 0; i2 < this.#touchEventCallbacks.length; i2++) {
-      this.#touchEventCallbacks[i2](e);
+    for (let i = 0; i < this.#touchEventCallbacks.length; i++) {
+      this.#touchEventCallbacks[i](e);
     }
   }
   /* Register a method as a callback for gamepad touch events */
@@ -1709,17 +1752,17 @@ var Gamepad = class {
   }
   /* Add a list of elements to the gamepad stage */
   addElements(elements) {
-    for (let i2 = 0; i2 < elements.length; i2++) {
-      elements[i2].gamepad = this;
-      this.stage.addElement(elements[i2]);
-      this.registeredElements.push(elements[i2]);
+    for (let i = 0; i < elements.length; i++) {
+      elements[i].gamepad = this;
+      this.stage.addElement(elements[i]);
+      this.registeredElements.push(elements[i]);
     }
   }
   /* Remove a list of elements from the gamepad stage by id */
   removeElementsById(elementIds) {
-    for (let i2 = 0; i2 < elementIds.length; i2++) {
-      this.stage.removeElementById(elementIds[i2]);
-      const at = this.registeredElements.findIndex((e) => e.id === elementIds[i2]);
+    for (let i = 0; i < elementIds.length; i++) {
+      this.stage.removeElementById(elementIds[i]);
+      const at = this.registeredElements.findIndex((e) => e.id === elementIds[i]);
       if (at >= 0) {
         this.registeredElements.splice(at, 1);
       }
@@ -1830,6 +1873,127 @@ var Gamepad = class {
 
 // src/js/main.js
 init_bindings();
+
+// src/js/pad-normalise.js
+function detectPadProfile(pad) {
+  var _a3, _b, _c, _d;
+  if (!pad) {
+    return { profile: "none", mapping: "" };
+  }
+  const mapping = pad.mapping || "";
+  if (mapping === "standard") {
+    return { profile: "standard", mapping };
+  }
+  const axes = pad.axes || [];
+  const buttons = pad.buttons || [];
+  if (axes.length >= 10) {
+    const hat = axes[9];
+    if (Number.isFinite(hat) && Math.abs(hat - Math.round(hat)) < 0.01) {
+      return { profile: "android-hat", mapping };
+    }
+  }
+  const b67empty = !((_a3 = buttons[6]) == null ? void 0 : _a3.pressed) && !(((_b = buttons[6]) == null ? void 0 : _b.value) > 0) && !((_c = buttons[7]) == null ? void 0 : _c.pressed) && !(((_d = buttons[7]) == null ? void 0 : _d.value) > 0);
+  if (axes.length >= 4 && b67empty && Number.isFinite(axes[2]) && Number.isFinite(axes[3])) {
+    return { profile: "android-triggers", mapping };
+  }
+  const id = String(pad.id || "");
+  if (/DualShock|DualSense|Wireless Controller/i.test(id)) {
+    return { profile: "ps-raw", mapping };
+  }
+  if (/Nintendo|Switch|Pro Controller|Joy-Con/i.test(id)) {
+    return { profile: "nintendo-raw", mapping };
+  }
+  return { profile: "unknown-raw", mapping };
+}
+function hatToDirections(hat) {
+  const h = Math.round(hat);
+  return {
+    up: h === 1 || h === 2 || h === 8,
+    down: h === 3 ? false : h === 5 || h === 4 || h === 6,
+    left: h === 6 || h === 7 || h === 8,
+    right: h === 2 || h === 3 || h === 4
+  };
+}
+var PS_RAW_TO_STANDARD = { 0: 2, 1: 0, 2: 1, 3: 3 };
+var NINTENDO_RAW_TO_STANDARD = { 0: 0, 1: 1, 2: 2, 3: 3 };
+function normalisePad(pad) {
+  const { profile } = detectPadProfile(pad);
+  const out = { profile, buttons: {}, axes: { x: 0, y: 0 } };
+  if (!pad) {
+    return out;
+  }
+  const readBtn = (i) => {
+    const b = pad.buttons && pad.buttons[i];
+    if (!b) {
+      return { pressed: false, value: 0 };
+    }
+    return { pressed: !!b.pressed, value: typeof b.value === "number" ? b.value : b.pressed ? 1 : 0 };
+  };
+  if (profile === "standard") {
+    for (let i = 0; i < (pad.buttons || []).length; i++) {
+      out.buttons[i] = readBtn(i);
+    }
+    out.axes.x = pad.axes && pad.axes.length > 0 ? pad.axes[0] : 0;
+    out.axes.y = pad.axes && pad.axes.length > 1 ? pad.axes[1] : 0;
+    return out;
+  }
+  if (profile === "ps-raw") {
+    for (const [raw, std] of Object.entries(PS_RAW_TO_STANDARD)) {
+      out.buttons[std] = readBtn(Number(raw));
+    }
+    for (let i = 4; i < (pad.buttons || []).length; i++) {
+      if (out.buttons[i] === void 0) {
+        out.buttons[i] = readBtn(i);
+      }
+    }
+    out.axes.x = pad.axes && pad.axes.length > 0 ? pad.axes[0] : 0;
+    out.axes.y = pad.axes && pad.axes.length > 1 ? pad.axes[1] : 0;
+    return out;
+  }
+  if (profile === "android-hat") {
+    for (let i = 0; i < 12; i++) {
+      out.buttons[i] = readBtn(i);
+    }
+    const hat = pad.axes[9];
+    if (Number.isFinite(hat)) {
+      const d = hatToDirections(hat);
+      out.buttons[12] = { pressed: d.up, value: d.up ? 1 : 0 };
+      out.buttons[13] = { pressed: d.down, value: d.down ? 1 : 0 };
+      out.buttons[14] = { pressed: d.left, value: d.left ? 1 : 0 };
+      out.buttons[15] = { pressed: d.right, value: d.right ? 1 : 0 };
+    }
+    out.axes.x = pad.axes[0] || 0;
+    out.axes.y = pad.axes[1] || 0;
+    return out;
+  }
+  if (profile === "android-triggers") {
+    for (let i = 0; i < (pad.buttons || []).length; i++) {
+      out.buttons[i] = readBtn(i);
+    }
+    if (Number.isFinite(pad.axes[2])) {
+      const v = Math.max(0, pad.axes[2]);
+      out.buttons[6] = { pressed: v > 0.5, value: v };
+    }
+    if (Number.isFinite(pad.axes[3])) {
+      const v = Math.max(0, pad.axes[3]);
+      out.buttons[7] = { pressed: v > 0.5, value: v };
+    }
+    out.axes.x = pad.axes[0] || 0;
+    out.axes.y = pad.axes[1] || 0;
+    return out;
+  }
+  const faceMap = profile === "nintendo-raw" ? NINTENDO_RAW_TO_STANDARD : null;
+  for (let i = 0; i < (pad.buttons || []).length; i++) {
+    if (faceMap && faceMap[i] !== void 0 && i <= 3) {
+      out.buttons[faceMap[i]] = readBtn(i);
+    } else {
+      out.buttons[i] = readBtn(i);
+    }
+  }
+  out.axes.x = pad.axes && pad.axes.length > 0 ? pad.axes[0] : 0;
+  out.axes.y = pad.axes && pad.axes.length > 1 ? pad.axes[1] : 0;
+  return out;
+}
 
 // src/js/controller.js
 var STANDARD_BUTTON_NAMES = {
@@ -2145,21 +2309,25 @@ function setSampleHandler(fn) {
 }
 function samplePad(pad, dz, nintendo) {
   const ps = padStateFor(pad.index);
+  const norm = normalisePad(pad);
   const pressed = [];
-  for (let i2 = 0; i2 < pad.buttons.length; i2++) {
-    const isDown = pad.buttons[i2] && (pad.buttons[i2].pressed || pad.buttons[i2].value > 0.5);
-    const logical = swappedIndex(i2, nintendo);
+  for (let i = 0; i < 17; i++) {
+    const b = norm.buttons[i];
+    const isDown = !!(b && (b.pressed || b.value > 0.5));
+    const logical = swappedIndex(i, nintendo);
     ps.lastButtons[logical] = isDown || ps.lastButtons[logical] || false;
     if (isDown) {
       pressed.push(logical);
     }
   }
   const physicalDown = {};
-  for (let i2 = 0; i2 < pad.buttons.length; i2++) {
-    physicalDown[i2] = !!(pad.buttons[i2] && (pad.buttons[i2].pressed || pad.buttons[i2].value > 0.5));
+  for (let i = 0; i < 17; i++) {
+    const b = norm.buttons[i];
+    const isDown = !!(b && (b.pressed || b.value > 0.5));
+    physicalDown[swappedIndex(i, nintendo)] = isDown;
   }
-  const ax = pad.axes && pad.axes.length > 1 ? pad.axes[0] : 0;
-  const ay = pad.axes && pad.axes.length > 1 ? pad.axes[1] : 0;
+  const ax = norm.axes.x;
+  const ay = norm.axes.y;
   const dir = directionOf(ax, ay, dz);
   if (dir !== ps.lastDirection) {
     if (dir === ps.pendingDirection) {
@@ -2247,7 +2415,7 @@ function lastInputSummary(sample) {
   if (!sample) {
     return "\u2014";
   }
-  const downs = Object.entries(sample.physicalDown || {}).filter(([, d]) => d).map(([i2]) => buttonLabel(Number(i2)));
+  const downs = Object.entries(sample.physicalDown || {}).filter(([, d]) => d).map(([i]) => buttonLabel(Number(i)));
   const dir = sample.rawDirection ? `stick ${sample.rawDirection}` : null;
   const parts = [...downs, dir].filter(Boolean);
   return parts.length ? parts.join(" + ") : "\u2014";
@@ -2404,7 +2572,7 @@ function createUbitFace(document2) {
   const root = document2.createElement("div");
   root.className = "ubit-face idle";
   const dots = [];
-  for (let i2 = 0; i2 < FACE_SIZE * FACE_SIZE; i2++) {
+  for (let i = 0; i < FACE_SIZE * FACE_SIZE; i++) {
     const d = document2.createElement("span");
     d.className = "ubit-dot";
     root.appendChild(d);
@@ -2434,7 +2602,7 @@ function createUbitFace(document2) {
       }
       applyPattern(IDLE_PATTERN);
       root.classList.add("idle");
-      dots.forEach((d, i2) => d.classList.toggle("breathe", !reducedMotion && !!IDLE_PATTERN[Math.floor(i2 / FACE_SIZE)][i2 % FACE_SIZE]));
+      dots.forEach((d, i) => d.classList.toggle("breathe", !reducedMotion && !!IDLE_PATTERN[Math.floor(i / FACE_SIZE)][i % FACE_SIZE]));
     },
     /** Flash a pulse pattern for ~180ms, then return to the base pattern. */
     pulse() {
@@ -2544,7 +2712,7 @@ function initShell(deps) {
     overlay.querySelector("h2").textContent = s.title;
     overlay.querySelector("p").textContent = s.body;
     const dots = overlay.querySelectorAll(".onboard-dots span");
-    dots.forEach((d, i2) => d.classList.toggle("on", i2 <= step));
+    dots.forEach((d, i) => d.classList.toggle("on", i <= step));
     overlay.querySelector("#onboard-next").textContent = step === ONBOARD_STEPS.length - 1 ? "Get started" : "Next";
     overlay.querySelector(".face-slot").style.display = step === 0 ? "flex" : "none";
   };
@@ -2784,12 +2952,7 @@ function wireSlotInput(slot) {
       return kind === "button" ? controlForButton(prof, key) : controlsForDirection(prof, key);
     }
   });
-  const pads = listPads();
-  const free = pads.find((p) => !p.assignedSlot);
-  if (free) {
-    assignPad(free.index, slot.id);
-    slot.controllerIndex = free.index;
-  }
+  autoAssignPads();
 }
 function syncBarHeight() {
   const bar = document.getElementById("robot-bar");
@@ -2799,84 +2962,122 @@ function syncBarHeight() {
   document.documentElement.style.setProperty("--robot-bar-h", bar.offsetHeight + "px");
 }
 var rendered = false;
+var lastAddClick = 0;
+var rendering = false;
 function renderAll() {
-  const bar = document.getElementById("robot-bar");
-  const grid = document.getElementById("robot-grid");
-  if (!bar || !grid) {
+  if (rendering) {
     return;
   }
-  syncBarHeight();
-  const playersEl = document.getElementById("multi-robot-players");
-  if (playersEl) {
-    playersEl.innerHTML = "";
+  rendering = true;
+  try {
+    const bar = document.getElementById("robot-bar");
+    const grid = document.getElementById("robot-grid");
+    if (!bar || !grid) {
+      return;
+    }
+    syncBarHeight();
+    const playersEl = document.getElementById("multi-robot-players");
+    if (playersEl) {
+      playersEl.innerHTML = "";
+      for (const slot of allSlots()) {
+        const row = el("div", "player-settings-row");
+        row.appendChild(el("span", "player-name", slot.name));
+        const rumbleLabel = el("label", "form-control form-cb player-cb");
+        const rumbleCb = document.createElement("input");
+        rumbleCb.type = "checkbox";
+        rumbleCb.checked = getRumbleForSlot(slot.id);
+        rumbleCb.addEventListener("change", () => setRumbleForSlot(slot.id, rumbleCb.checked));
+        rumbleLabel.appendChild(rumbleCb);
+        rumbleLabel.appendChild(el("span", null, "Rumble"));
+        row.appendChild(rumbleLabel);
+        const ninLabel = el("label", "form-control form-cb player-cb");
+        const ninCb = document.createElement("input");
+        ninCb.type = "checkbox";
+        ninCb.checked = getNintendoForSlot(slot.id);
+        ninCb.addEventListener("change", () => setNintendoForSlot(slot.id, ninCb.checked));
+        ninLabel.appendChild(ninCb);
+        ninLabel.appendChild(el("span", null, "Nintendo"));
+        row.appendChild(ninLabel);
+        const dzWrap = el("div", "player-dz");
+        dzWrap.appendChild(el(
+          "span",
+          "player-dz-label",
+          `Deadzone: ${Math.round(getDeadzoneForSlot(slot.id) * 100)}%`
+        ));
+        const dzSlider = document.createElement("input");
+        dzSlider.type = "range";
+        dzSlider.min = "5";
+        dzSlider.max = "50";
+        dzSlider.step = "1";
+        dzSlider.value = String(Math.round(getDeadzoneForSlot(slot.id) * 100));
+        const dzLabel = dzWrap.querySelector(".player-dz-label");
+        dzSlider.addEventListener("input", () => {
+          const pct = Number(dzSlider.value);
+          setDeadzoneForSlot(slot.id, pct / 100);
+          dzLabel.textContent = `Deadzone: ${pct}%`;
+        });
+        dzWrap.appendChild(dzSlider);
+        row.appendChild(dzWrap);
+        playersEl.appendChild(row);
+      }
+    }
+    grid.innerHTML = "";
     for (const slot of allSlots()) {
-      const row = el("div", "player-settings-row");
-      row.appendChild(el("span", "player-name", slot.name));
-      const rumbleLabel = el("label", "form-control form-cb player-cb");
-      const rumbleCb = document.createElement("input");
-      rumbleCb.type = "checkbox";
-      rumbleCb.checked = getRumbleForSlot(slot.id);
-      rumbleCb.addEventListener("change", () => setRumbleForSlot(slot.id, rumbleCb.checked));
-      rumbleLabel.appendChild(rumbleCb);
-      rumbleLabel.appendChild(el("span", null, "Rumble"));
-      row.appendChild(rumbleLabel);
-      const ninLabel = el("label", "form-control form-cb player-cb");
-      const ninCb = document.createElement("input");
-      ninCb.type = "checkbox";
-      ninCb.checked = getNintendoForSlot(slot.id);
-      ninCb.addEventListener("change", () => setNintendoForSlot(slot.id, ninCb.checked));
-      ninLabel.appendChild(ninCb);
-      ninLabel.appendChild(el("span", null, "Nintendo"));
-      row.appendChild(ninLabel);
-      const dzWrap = el("div", "player-dz");
-      dzWrap.appendChild(el(
-        "span",
-        "player-dz-label",
-        `Deadzone: ${Math.round(getDeadzoneForSlot(slot.id) * 100)}%`
-      ));
-      const dzSlider = document.createElement("input");
-      dzSlider.type = "range";
-      dzSlider.min = "5";
-      dzSlider.max = "50";
-      dzSlider.step = "1";
-      dzSlider.value = String(Math.round(getDeadzoneForSlot(slot.id) * 100));
-      const dzLabel = dzWrap.querySelector(".player-dz-label");
-      dzSlider.addEventListener("input", () => {
-        const pct = Number(dzSlider.value);
-        setDeadzoneForSlot(slot.id, pct / 100);
-        dzLabel.textContent = `Deadzone: ${pct}%`;
-      });
-      dzWrap.appendChild(dzSlider);
-      row.appendChild(dzWrap);
-      playersEl.appendChild(row);
+      const cell = renderGridCell(slot);
+      if (!slot.connected) {
+        cell.classList.add("inert");
+      }
+      grid.appendChild(cell);
+      wireSlotInput(slot);
     }
-  }
-  grid.innerHTML = "";
-  for (const slot of allSlots()) {
-    const cell = renderGridCell(slot);
-    if (!slot.connected) {
-      cell.classList.add("inert");
-    }
-    grid.appendChild(cell);
-    wireSlotInput(slot);
-  }
-  if (bar) {
-    bar.innerHTML = "";
-    bar.hidden = false;
-    const addBtn = el("button", "robot-add-btn", "+ Add robot");
-    addBtn.type = "button";
-    addBtn.addEventListener("click", () => {
-      const slot = createSlot();
-      requestAnimationFrame(() => {
-        const cell = grid.querySelector(`[data-slot-id="${slot.id}"]`);
-        if (cell && typeof cell.scrollIntoView === "function") {
-          cell.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+    if (bar) {
+      bar.innerHTML = "";
+      bar.hidden = false;
+      const addBtn = el("button", "robot-add-btn", "+ Add robot");
+      addBtn.type = "button";
+      addBtn.addEventListener("click", () => {
+        const now = Date.now();
+        if (now - lastAddClick < 300) {
+          return;
         }
+        lastAddClick = now;
+        const slot = createSlot();
+        requestAnimationFrame(() => {
+          const cell = grid.querySelector(`[data-slot-id="${slot.id}"]`);
+          if (cell && typeof cell.scrollIntoView === "function") {
+            cell.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+          }
+        });
       });
-    });
-    bar.appendChild(addBtn);
+      bar.appendChild(addBtn);
+    }
+    rendered = true;
+  } finally {
+    rendering = false;
   }
-  rendered = true;
+}
+var assigning = false;
+function autoAssignPads() {
+  if (assigning) {
+    return;
+  }
+  assigning = true;
+  try {
+    const pads = listPads();
+    for (const p of pads) {
+      if (p.assignedSlot) {
+        continue;
+      }
+      const freeSlot = allSlots().find((s) => s.controllerIndex === null);
+      if (!freeSlot) {
+        break;
+      }
+      freeSlot.controllerIndex = p.index;
+      assignPad(p.index, freeSlot.id);
+    }
+  } finally {
+    assigning = false;
+  }
 }
 function initMultiRobot(singleUbit) {
   document.body.classList.add("multi-robot");
@@ -2907,9 +3108,9 @@ function initMultiRobot(singleUbit) {
       slot.stickLabel.textContent = "stick: " + (sample.direction || "\u2014");
     }
     if (slot.pressedLine) {
-      const downs = Object.entries(sample.physicalDown || {}).filter(([, d]) => d).map(([i2]) => {
+      const downs = Object.entries(sample.physicalDown || {}).filter(([, d]) => d).map(([i]) => {
         const names = { 0: "A", 1: "B", 2: "X", 3: "Y", 4: "LB", 5: "RB", 6: "LT", 7: "RT" };
-        return names[i2] || `B${i2}`;
+        return names[i] || `B${i}`;
       });
       slot.pressedLine.textContent = "pressed: " + (downs.length ? downs.join(" + ") : "\u2014");
     }
@@ -2927,30 +3128,10 @@ function initMultiRobot(singleUbit) {
     slot._lastPressed = sample.pressedLogical ? sample.pressedLogical.length : 0;
   });
   onGamepadsChanged(() => {
-    const pads = listPads();
-    for (const p of pads) {
-      if (!p.assignedSlot) {
-        const freeSlot = allSlots().find((s) => s.controllerIndex === null);
-        if (freeSlot) {
-          assignPad(p.index, freeSlot.id);
-          freeSlot.controllerIndex = p.index;
-        }
-      }
-    }
+    autoAssignPads();
     renderAll();
   });
-  {
-    const pads = listPads();
-    for (const p of pads) {
-      if (!p.assignedSlot) {
-        const freeSlot = allSlots().find((s) => s.controllerIndex === null);
-        if (freeSlot) {
-          assignPad(p.index, freeSlot.id);
-          freeSlot.controllerIndex = p.index;
-        }
-      }
-    }
-  }
+  autoAssignPads();
   onSlotsChanged(renderAll);
   renderAll();
   saveSlotsForReconnect();
@@ -3286,33 +3467,66 @@ ubit.onDisconnect(() => {
   document.body.classList.remove("connected");
   face.showState("disconnected");
 });
-var gamepadJoysickState = {};
-gamepad.onTouchEvent((e) => {
-  if (gamepad.currentLayoutId !== "9") {
+var stickSector = null;
+var stickPending = null;
+var stickPendingCount = 0;
+function touchStickSendSector(newSector, oldSector) {
+  if (!ubit.isConnected()) {
     return;
   }
-  if (e.id === "right") {
-    gamepadJoysickState.x = e.x;
+  const oldControls = oldSector ? getDirectionControls(oldSector) : [];
+  for (const controlId of oldControls) {
+    if (!getDirectionControls(newSector).includes(controlId)) {
+      const code = CONTROL_CODES[controlId];
+      if (code) {
+        ubit.sendEvent(MESEvents.MES_DPAD_CONTROLLER_ID, code.up);
+      }
+    }
   }
-  if (e.id === "left") {
-    gamepadJoysickState.y = e.y;
+  const newControls = newSector ? getDirectionControls(newSector) : [];
+  for (const controlId of newControls) {
+    const code = CONTROL_CODES[controlId];
+    if (code) {
+      ubit.sendEvent(MESEvents.MES_DPAD_CONTROLLER_ID, code.down);
+    }
+  }
+}
+gamepad.onTouchEvent((e) => {
+  if (e.type !== "GamepadJoystick") {
+    return;
+  }
+  if (e.action !== "touchmove" && e.action !== "touchend") {
+    return;
+  }
+  if (e.action === "touchend") {
+    touchStickSendSector(null, stickSector);
+    stickSector = null;
+    stickPending = null;
+    stickPendingCount = 0;
+    return;
+  }
+  const nx = (typeof e.x === "number" ? e.x : 0) / 100;
+  const ny = -(typeof e.y === "number" ? e.y : 0) / 100;
+  const dir = directionOf(nx, ny, 0.3);
+  if (dir === stickSector) {
+    stickPending = null;
+    stickPendingCount = 0;
+    return;
+  }
+  if (dir === stickPending) {
+    stickPendingCount++;
+  } else {
+    stickPending = dir;
+    stickPendingCount = 1;
+  }
+  if (stickPendingCount >= 2 || dir === null) {
+    const old = stickSector;
+    stickSector = dir;
+    stickPending = null;
+    stickPendingCount = 0;
+    touchStickSendSector(dir, old);
   }
 });
-var i = 0;
-setInterval(() => {
-  if (i == 0 && gamepadJoysickState.hasOwnProperty("x")) {
-    ubit.sendUart(`x:${gamepadJoysickState.x}
-`);
-  }
-  if (i == 1 && gamepadJoysickState.hasOwnProperty("y")) {
-    ubit.sendUart(`y:${gamepadJoysickState.y}
-`);
-  }
-  i++;
-  if (i > 1) {
-    i = 0;
-  }
-}, 20);
 function bindToggle(id, storageKey, apply, defaultValue) {
   const el2 = document.querySelector(`.settings-dialog #${id}`);
   if (!el2) {
