@@ -341,9 +341,17 @@ gamepad.onTouchEvent(e => {
         return;
     }
 
-    /* e.x / e.y are normalised -100..100 from the joystick element */
+    /* e.x / e.y are normalised -100..100 from the joystick element.
+     *
+     * AXIS CONVENTION (user bug 2.4.10: "backward is forward and forward is
+     * backward"): the joystick payload uses SCREEN orientation, i.e. y > 0
+     * when the finger is ABOVE the centre (the knob is drawn at cY - mouseY).
+     * directionOf() uses GAMEPAD/axis orientation where y = -1 is UP. The y
+     * sign therefore has to be flipped here, or pushing forward reports
+     * "down" - exactly the reported inversion.
+     */
     const nx = (typeof e.x === "number" ? e.x : 0) / 100;
-    const ny = (typeof e.y === "number" ? e.y : 0) / 100;
+    const ny = -(typeof e.y === "number" ? e.y : 0) / 100;
     const dir = controller.directionOf(nx, ny, 0.30);
     if (dir === stickSector) { stickPending = null; stickPendingCount = 0; return; }
 

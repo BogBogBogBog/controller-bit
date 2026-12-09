@@ -137,16 +137,17 @@ test("STICK: stick release sends the up events", async () => {
     await app.connect();
     const { w } = app;
 
-    /* layout 9: LEFT stick is the y-axis (lockX) - up = A */
-    w.gamepad.handleTouchEventCallbacks({ id: "left", action: "touchmove", type: "GamepadJoystick", x: 0, y: -80 });
+    /* layout 9: LEFT stick is the y-axis (lockX). Payload is SCREEN
+     * orientation, so y = +80 is the finger ABOVE centre = forward = A. */
+    w.gamepad.handleTouchEventCallbacks({ id: "left", action: "touchmove", type: "GamepadJoystick", x: 0, y: 80 });
     await new Promise((r) => setTimeout(r, 60));
-    w.gamepad.handleTouchEventCallbacks({ id: "left", action: "touchmove", type: "GamepadJoystick", x: 0, y: -85 });
+    w.gamepad.handleTouchEventCallbacks({ id: "left", action: "touchmove", type: "GamepadJoystick", x: 0, y: 85 });
     await new Promise((r) => setTimeout(r, 120));
     w.gamepad.handleTouchEventCallbacks({ id: "left", action: "touchend", type: "GamepadJoystick" });
     await new Promise((r) => setTimeout(r, 160));
 
     const ev = dpadEvents(app.written);
-    assert.ok(ev.some((b) => b[1] === 1), "A-down (1104,1) missing on stick up-drag");
+    assert.ok(ev.some((b) => b[1] === 1), "A-down (1104,1) missing on forward drag");
     assert.ok(ev.some((b) => b[1] === 2), "A-up (1104,2) missing on release");
 });
 
@@ -175,6 +176,37 @@ test("STICK: no UART frames are sent anymore", async () => {
     /* the UART RX characteristic must never receive frames from sticks */
     const uartFrames = app.written.filter((x) => x.char.startsWith("6e400002"));
     assert.equal(uartFrames.length, 0, "UART frames still being sent");
+});
+
+test("STICK: axis direction is not inverted (forward=up, backward=down)", async () => {
+    const app = await bootSingle("9");
+    await app.connect();
+    const { w } = app;
+
+    /* DEFAULT_DIRECTION_MAP: up -> A (1104,1), down -> B (1104,3).
+     * The joystick payload uses SCREEN orientation: y = +80 means the finger
+     * is ABOVE the centre (forward). 2.4.9 shipped the inverted mapping, so
+     * "backward was forward" - this test pins the correct direction. */
+    w.gamepad.handleTouchEventCallbacks({ id: "left", action: "touchmove", type: "GamepadJoystick", x: 0, y: 80 });
+    await new Promise((r) => setTimeout(r, 60));
+    w.gamepad.handleTouchEventCallbacks({ id: "left", action: "touchmove", type: "GamepadJoystick", x: 0, y: 85 });
+    await new Promise((r) => setTimeout(r, 140));
+
+    const forwardEv = dpadEvents(app.written).map((b) => b[1]);
+    assert.ok(forwardEv.includes(1), `pushing FORWARD must send A-down (1104,1), got ${JSON.stringify(forwardEv)}`);
+    assert.ok(!forwardEv.includes(3), "pushing FORWARD must NOT send B-down (the inversion bug)");
+
+    /* release, then push backward (finger below centre) -> B-down */
+    w.gamepad.handleTouchEventCallbacks({ id: "left", action: "touchend", type: "GamepadJoystick" });
+    await new Promise((r) => setTimeout(r, 80));
+    const beforeBack = app.written.length;
+    w.gamepad.handleTouchEventCallbacks({ id: "left", action: "touchmove", type: "GamepadJoystick", x: 0, y: -80 });
+    await new Promise((r) => setTimeout(r, 60));
+    w.gamepad.handleTouchEventCallbacks({ id: "left", action: "touchmove", type: "GamepadJoystick", x: 0, y: -85 });
+    await new Promise((r) => setTimeout(r, 140));
+
+    const backEv = dpadEvents(app.written.slice(beforeBack)).map((b) => b[1]);
+    assert.ok(backEv.includes(3), `pushing BACKWARD must send B-down (1104,3), got ${JSON.stringify(backEv)}`);
 });
 
 setTimeout(() => process.exit(0), 25000);
