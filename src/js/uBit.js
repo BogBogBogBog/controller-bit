@@ -51,18 +51,37 @@ class BluetoothService {
     gattEventQueue = [];
     SERVICE_UUID = null;
     pumpInterval = null;
+    /* true while a writeValue promise is pending - BLE serializes GATT
+     * operations, so a second overlapping write would be rejected and its
+     * event lost (see doGattEvent) */
+    writeInFlight = false;
 
     doGattEvent() {
-        /* FIFO shift (was pop/LIFO: rapid taps reached the micro:bit in
-         * reverse order, leaving stuck buttons - FIX.md #1). The queued
-         * write may reject if the device vanished; swallow it so dead
-         * writes don't storm the console with unhandled rejections
-         * (FIX.md #2). */
+        /* ONE write in flight at a time.
+         *
+         * Real BLE serializes GATT operations: a second writeValue on the
+         * same characteristic while the first is still pending is rejected
+         * by the browser. The old fixed-40ms pump fired regardless, so during
+         * quick steering (forward -> forward+right -> right -> forward) the
+         * UP events were the ones that got dropped - leaving the robot
+         * believing a button was still held, so pressing that direction again
+         * did nothing until you wiggled or pressed another button.
+         *
+         * Now: shift one job, await it, then continue. The 40ms tick only
+         * kicks the drain; it never starts a second overlapping write. */
+        if (this.writeInFlight) { return; }
         if (this.gattEventQueue.length === 0) { return; }
         const job = this.gattEventQueue.shift();
+        this.writeInFlight = true;
         Promise.resolve()
             .then(job)
-            .catch((e) => console.debug("GATT write dropped:", e && e.message));
+            .catch((e) => console.debug("GATT write dropped:", e && e.message))
+            .then(() => {
+                this.writeInFlight = false;
+                /* keep draining immediately while work remains, so a burst of
+                 * events is not throttled to one write per 40ms tick */
+                if (this.gattEventQueue.length > 0) { this.doGattEvent(); }
+            });
     }
 
     /* Drop everything queued - called when the device disconnects, so a
@@ -109,9 +128,13 @@ class EventService extends BluetoothService {
     }
 
     sendEvent(event_type, event_value) {
-        /* instance queue: this write goes to THIS connection's robot only */
+        /* instance queue: this write goes to THIS connection's robot only.
+         * NOTE: nothing drains on push - doGattEvent() is strictly
+         * single-flight and is kicked by the pump. Draining here as well
+         * would let two writes overlap (BLE rejects the second, and that is
+         * how UP events went missing during quick steering). */
         this.gattEventQueue.push(() => {
-            this.ubitEvent.writeValue(
+            return this.ubitEvent.writeValue(
                 new Uint16Array([event_type, event_value])
             );
         });
