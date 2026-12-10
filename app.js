@@ -133,12 +133,25 @@ var init_uBit = __esm({
       gattEventQueue = [];
       SERVICE_UUID = null;
       pumpInterval = null;
+      /* true while a writeValue promise is pending - BLE serializes GATT
+       * operations, so a second overlapping write would be rejected and its
+       * event lost (see doGattEvent) */
+      writeInFlight = false;
       doGattEvent() {
+        if (this.writeInFlight) {
+          return;
+        }
         if (this.gattEventQueue.length === 0) {
           return;
         }
         const job = this.gattEventQueue.shift();
-        Promise.resolve().then(job).catch((e) => console.debug("GATT write dropped:", e && e.message));
+        this.writeInFlight = true;
+        Promise.resolve().then(job).catch((e) => console.debug("GATT write dropped:", e && e.message)).then(() => {
+          this.writeInFlight = false;
+          if (this.gattEventQueue.length > 0) {
+            this.doGattEvent();
+          }
+        });
       }
       /* Drop everything queued - called when the device disconnects, so a
        * dead characteristic never replays stale button states on reconnect. */
@@ -182,7 +195,7 @@ var init_uBit = __esm({
       }
       sendEvent(event_type, event_value) {
         this.gattEventQueue.push(() => {
-          this.ubitEvent.writeValue(
+          return this.ubitEvent.writeValue(
             new Uint16Array([event_type, event_value])
           );
         });
