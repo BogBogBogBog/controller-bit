@@ -217,6 +217,15 @@ gamepad.onTouchEvent(e => {
  * Callers must already have resolved ownership - it is driven by
  * externalInput's aggregate transitions, never called directly by an input
  * source (that is what produced duplicate DOWNs and premature UPs). */
+/* What we last told the robot on the CURRENT connection. Cleared on connect.
+ *
+ * WHY: a DOWN can be accepted by the robot and then the link dies before the
+ * matching UP. The GATT queue is flushed on disconnect, so that UP is gone
+ * forever and the robot keeps the button pressed - the user has to press it
+ * again to shake it loose. On the next connect we replay exactly those missing
+ * UPs. Keeping the set small matters: a blanket release of all 8 controls on
+ * every connect sends releases the robot never saw a press for. */
+const wireHeld = new Set();
 function sendControlEvent(controlId, action) {
     const code = CONTROL_CODES[controlId];
     if (!code) { return; }
@@ -224,6 +233,10 @@ function sendControlEvent(controlId, action) {
     if (ubit.isConnected()) {
         ubit.sendEvent(MESEvents.MES_DPAD_CONTROLLER_ID,
             action === "touchstart" ? code.down : code.up);
+        /* record what the robot now believes, so a link drop mid-hold can be
+         * repaired on the next connect (see wireHeld / onConnect) */
+        if (action === "touchstart") { wireHeld.add(controlId); }
+        else { wireHeld.delete(controlId); }
     }
 }
 
@@ -304,6 +317,15 @@ addEventListener("gamepaddisconnected", () => {
 ubit.onConnect(() => {
     document.body.classList.add("connected");
     face.showState("connected");
+    /* replay the UPs the dead connection never delivered */
+    for (const controlId of wireHeld) {
+        const code = CONTROL_CODES[controlId];
+        if (code) { ubit.sendEvent(MESEvents.MES_DPAD_CONTROLLER_ID, code.up); }
+    }
+    wireHeld.clear();
+    /* drop our own held state too, so the next poll frame re-presses whatever
+     * the user is still physically holding */
+    externalInput.releaseAll();
 });
 
 ubit.onDisconnect(() => {
