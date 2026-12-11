@@ -63,7 +63,16 @@ test("BLE: a failed write does not stall the queue (later events still drain)", 
     ubit.sendEvent(1104, 5);
     await new Promise((r) => setTimeout(r, 400));
 
-    assert.deepEqual(written.map((b) => b[1]), [3, 5],
+    /* CONTRACT CHANGE (was [3, 5]). This test used to pin the rejected write
+     * being thrown away, which asserted the liveness half of the problem (the
+     * queue keeps draining) while baking in the data-loss half. A dropped event
+     * is never retried, so the robot permanently misses that button state - a
+     * lost UP leaves it held forever, a lost DOWN makes the press do nothing.
+     * Rejected writes are now retried at the front of the queue, so ALL THREE
+     * arrive, still in order. MES_DPAD is a state assignment, so even a
+     * duplicate delivery is harmless. The liveness assertion this test exists
+     * for is preserved: 3 and 5 still drain regardless of 1 failing. */
+    assert.deepEqual(written.map((b) => b[1]), [1, 3, 5],
         `queue stalled after a rejected write - got ${JSON.stringify(written.map((b) => b[1]))}`);
 
     ubit.disconnect();

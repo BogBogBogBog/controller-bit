@@ -43,6 +43,12 @@ export const MESEvents = {
     MES_DPAD_BUTTON_4_UP:   16
 }
 
+/* Retry policy for a rejected GATT write. Three attempts over ~90ms covers a
+ * transient "operation failed"; a characteristic that is truly gone gives up
+ * rather than spinning. */
+const MAX_WRITE_ATTEMPTS = 3;
+const RETRY_BACKOFF_MS = 30;
+
 /* Multi-robot (PLAN 2.2.0 §4.1): the GATT queue is PER CONNECTION, not
  * static. A static queue interleaved writes from two robots into whichever
  * characteristic popped first. Each BluetoothService subtree (EventService /
@@ -75,7 +81,26 @@ class BluetoothService {
         this.writeInFlight = true;
         Promise.resolve()
             .then(job)
-            .catch((e) => console.debug("GATT write dropped:", e && e.message))
+            .catch((e) => {
+                /* A rejected write used to be dropped outright: the event never
+                 * reached the robot at all. Losing a UP leaves the button held
+                 * forever; losing a DOWN means the press silently does nothing.
+                 * Real triggers are transient - "GATT Server is disconnected"
+                 * or "GATT operation failed" while the link is still up.
+                 *
+                 * Put the job back at the FRONT so FIFO survives (an UP must
+                 * never overtake its own DOWN), and hold the single-flight flag
+                 * across a short backoff so the retry cannot overlap. Capped,
+                 * because a characteristic that is genuinely gone must not spin
+                 * forever. */
+                const attempts = (job.__attempts || 0) + 1;
+                if (attempts <= MAX_WRITE_ATTEMPTS) {
+                    job.__attempts = attempts;
+                    this.gattEventQueue.unshift(job);
+                    return new Promise((r) => setTimeout(r, RETRY_BACKOFF_MS));
+                }
+                console.debug("GATT write dropped after retries:", e && e.message);
+            })
             .then(() => {
                 this.writeInFlight = false;
                 /* keep draining immediately while work remains, so a burst of
@@ -236,8 +261,30 @@ export class uBitBLE {
          * one fewer timer per disconnected slot */
     }
 
-    #onDisconnect(e) {
+    /**
+     * Bind the disconnect handler for ONE connection. The device is captured
+     * here rather than read from the event, so the check is reliable even
+     * where a browser delivers the event without a usable `target`.
+     */
+    #listenForDisconnect(device) {
+        device.addEventListener("gattserverdisconnected", (e) => {
+            this.#onDisconnect(e, device);
+        });
+    }
+
+    #onDisconnect(e, source) {
         console.debug("Device disconnected", e);
+        /* Reconnecting re-binds this.device, but the device we moved AWAY from
+         * keeps the listener it was given. When that abandoned device finally
+         * drops (powers off, goes out of range - often minutes later) its
+         * handler used to tear down the CURRENT connection's pump, and the live
+         * link then queued writes nothing drained: connected, no control, no
+         * error. Only the device we are currently attached to may do that. */
+        const from = source || (e && e.target);
+        if (from && this.device && from !== this.device) {
+            console.debug("Ignoring disconnect from a superseded device");
+            return;
+        }
         /* flush + stop THIS connection's queue and pump only */
         if (this.eventService) { this.eventService.stopPump(); }
         if (this.uartService) { this.uartService.stopPump(); }
@@ -284,7 +331,7 @@ export class uBitBLE {
      */
     async reattach(device) {
         this.device = device;
-        this.device.addEventListener("gattserverdisconnected", (e) => this.#onDisconnect(e));
+        this.#listenForDisconnect(device)
         console.log("Reconnecting to device", this.device.name, this.device.id);
 
         console.debug("Connection to GATT server...");
@@ -320,7 +367,7 @@ export class uBitBLE {
             filters: [{namePrefix: "BBC micro:bit"}],
             optionalServices: [EVENT_SERVICE_UUID, UART_SERVICE_UUID]
         });
-        this.device.addEventListener('gattserverdisconnected', (e) => this.#onDisconnect(e));
+        this.#listenForDisconnect(this.device);
         console.log("Connected to new device", this.device.name, this.device.id);
 
         console.debug("Connection to GATT server...");
