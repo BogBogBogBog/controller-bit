@@ -247,6 +247,13 @@ function renderGridCell(slot) {
 /* ------------------------------------------------------- per-slot wiring */
 
 function wireSlotInput(slot) {
+    /* CREATE ONCE PER SLOT. renderAll() runs on every controller change and on
+     * every slot change, so rebuilding the mapper here replaced it mid-press:
+     * the new mapper starts with an empty lastPhysicalDown, sees the button the
+     * user is already holding as a fresh press, and sends a SECOND DOWN for a
+     * press the robot already knows about (observed: A↓ A↓ A↑). The mapper
+     * keeps its own held-control state, so it must outlive a re-render. */
+    if (slot.externalInput) { return; }
     /* one external-input mapper per slot, resolving bindings from THAT slot's
      * profile (PLAN §4.6) */
     slot.externalInput = createExternalInput({

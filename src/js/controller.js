@@ -206,14 +206,25 @@ function chooseActive() {
 }
 
 function handleConnect(e) {
-    state.gamepads[e.gamepad.index] = { id: e.gamepad.id, connected: true };
+    /* A gamepad event is not guaranteed to carry its `gamepad` payload: a page
+     * that dispatches its own event (polyfill, extension, test) sends a plain
+     * Event, and some implementations omit it. Reading e.gamepad.index threw
+     * inside a window listener, which aborted fireGamepadsChanged() for that
+     * event - the controller list and the multi-robot cards then silently
+     * stopped refreshing. */
+    const gp = e && e.gamepad;
+    if (!gp || typeof gp.index !== "number") { fireGamepadsChanged(); return; }
+    state.gamepads[gp.index] = { id: gp.id, connected: true };
     chooseActive();
     fireGamepadsChanged();
 }
 
 function handleDisconnect(e) {
-    delete state.gamepads[e.gamepad.index];
-    if (e.gamepad.index === state.activeIndex) {
+    /* same guard as handleConnect: no `gamepad` payload must not throw */
+    const gp = e && e.gamepad;
+    if (!gp || typeof gp.index !== "number") { fireGamepadsChanged(); return; }
+    delete state.gamepads[gp.index];
+    if (gp.index === state.activeIndex) {
         state.activeIndex = null;
         state.lastDirection = null;
         state.pendingDirection = null;

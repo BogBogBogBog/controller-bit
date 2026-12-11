@@ -3,6 +3,31 @@
 All notable changes to controller-bit. Versions follow semantic versioning;
 each shipped version also lands on GitHub Pages.
 
+## [2.5.3] - 2026-12-11 — gamepad event guards, multi-robot re-render
+
+### Fixed
+- **A gamepad event could crash its own handler.** `handleConnect` /
+  `handleDisconnect` read `e.gamepad.index` unguarded. A page that dispatches
+  its own gamepad event (polyfill, extension, test harness) sends a plain
+  `Event` with no `gamepad`, and some implementations omit it on disconnect —
+  the resulting `TypeError` fired inside a window listener and aborted
+  `fireGamepadsChanged()`, so the controller list and the multi-robot cards
+  silently stopped refreshing. Both handlers now guard the payload and still
+  notify subscribers. (`tests/padconnect.test.mjs` fails 2/4 without this.)
+- **Multi-Robot mode sent a duplicate DOWN when the UI re-rendered mid-press.**
+  `renderAll()` runs on every controller change and called `wireSlotInput()`
+  unconditionally, replacing the slot's input mapper. The replacement starts
+  with an empty `lastPhysicalDown`, so the button the user was already holding
+  looked like a fresh press and went out a second time (`A↓ A↓ A↑`). The mapper
+  is now created once per slot and survives re-renders.
+
+### Test notes
+- `tests/padconnect.test.mjs` is a verified regression test (fails on the old
+  code). `tests/multidup.test.mjs` and `tests/multirewire.test.mjs` are
+  **timing-dependent**: the duplicate DOWN only reproduces when a re-render
+  lands inside the press window, so they pass on the old code most runs and
+  are kept as weak guards, not as proof.
+
 ## [2.5.2] - 2026-12-10 — input ownership, per-stick state, UART crash
 
 Every fix below was reproduced on the **built bundle** before being touched,
