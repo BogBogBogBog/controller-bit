@@ -142,3 +142,6 @@ FIX.md
 probe-controller.mjs
 
 probe-multi.mjs
+
+# Parallel agent worktrees (never committed)
+.worktrees/
