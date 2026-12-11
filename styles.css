@@ -4683,20 +4683,25 @@ body {
   left: 12px;
   left: max(env(safe-area-inset-left, 12px), 12px);
   z-index: 10;
+  /* The app title must out-rank the body copy beside it. At 14px it was
+   * level with the 13px base and its own 13px version label, so the header
+   * read as three lines of the same text (detector: flat-type-hierarchy).
+   * 18px gives a clear step without crowding the 44px settings button. */
   /* readable on purpose: the first debugging question is always
    * "which build am I actually running?" */
 }
 .app-info h1 {
-  font-size: 14px;
+  font-size: 18px;
   margin: 0;
   color: var(--fg-z1);
   font-weight: 500;
 }
 .app-info .version {
   display: block;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--accent);
+  letter-spacing: 0.02em;
 }
 
 /* Frosted surfaces (W2): blur when supported, solid fallback otherwise. */
@@ -5038,9 +5043,11 @@ body.editing #btn_show_settings {
   padding: 16px;
   color: var(--fg-z1);
   text-align: center;
+  /* heading vs its 13px body copy was a 1.23x step, just under the 1.25x
+   * at which a size change reads as hierarchy rather than emphasis. */
 }
 .helper-card h2 {
-  font-size: 16px;
+  font-size: 20px;
   margin: 0 0 6px 0;
   font-weight: 500;
   color: var(--fg-z2);
@@ -5127,14 +5134,34 @@ body.disconnected-help:not(.connected) .helper-card {
   align-items: center;
   border-bottom: 1px solid var(--hairline);
   padding: 12px 16px;
+  /* a real heading step above body text: 18px over a 13px base was a
+   * 1.14x ratio, so the modal title read as bold body copy
+   * (detector: flat-type-hierarchy). 22px gives the 1.25x the eye needs
+   * to parse it as a heading. */
+  /* the close button is the ONLY way out of a full-screen modal on a
+   * phone: give it a real 44px tap target instead of letting the icon
+   * size it (it measured ~24px before). */
 }
 .settings-dialog .header h1 {
-  font-size: 18px;
+  font-size: 22px;
   margin: 0;
   font-weight: 500;
 }
 .settings-dialog .header button {
   margin-left: auto;
+}
+.settings-dialog .header .close-settings {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.1em;
+  line-height: 1;
+  border-radius: 10px;
+  cursor: pointer;
 }
 .settings-dialog select {
   background: var(--bg-z2);
@@ -5393,7 +5420,7 @@ canvas {
   margin-bottom: 16px;
 }
 .onboarding .onboarding-card h2 {
-  font-size: 18px;
+  font-size: 22px;
   font-weight: 500;
   margin: 0 0 8px 0;
 }

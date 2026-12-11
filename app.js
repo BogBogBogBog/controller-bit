@@ -101,6 +101,18 @@ var init_notification = __esm({
 });
 
 // src/js/uBit.js
+function uartBytesFromEvent(event) {
+  const value = event && event.target && event.target.value;
+  if (!value) {
+    return [];
+  }
+  const out = [];
+  const len = typeof value.byteLength === "number" ? value.byteLength : 0;
+  for (let i = 0; i < len; i++) {
+    out.push(value.getUint8(i));
+  }
+  return out;
+}
 var UART_SERVICE_UUID, UART_TX_CHARACTERISTIC_UUID, UART_RX_CHARACTERISTIC_UUID, EVENT_SERVICE_UUID, CLIENTEVENT_CHARACTERISTIC_UUID, MESEvents, BluetoothService, EventService, UartService, uBitBLE;
 var init_uBit = __esm({
   "src/js/uBit.js"() {
@@ -232,8 +244,9 @@ var init_uBit = __esm({
         }
       }
       #onUartTx(e) {
+        const bytes = uartBytesFromEvent(e);
         for (let i = 0; i < this.handlers.length; i++) {
-          this.handlers[i]();
+          this.handlers[i](bytes);
         }
       }
       onUartTx(callback) {
@@ -244,12 +257,13 @@ var init_uBit = __esm({
         let service = await gattServer.getPrimaryService(_UartService.SERVICE_UUID);
         console.debug("Getting Uart characteristics");
         let uartTxCharacteristic = await service.getCharacteristic(UART_TX_CHARACTERISTIC_UUID);
-        await uartTxCharacteristic.startNotifications();
-        await uartTxCharacteristic.addEventListener("characteristicvaluechanged", (e) => {
-          this.#onUartTx(e);
-        });
         let uartRxCharacteristic = await service.getCharacteristic(UART_RX_CHARACTERISTIC_UUID);
-        return new _UartService(service, uartTxCharacteristic, uartRxCharacteristic);
+        const instance = new _UartService(service, uartTxCharacteristic, uartRxCharacteristic);
+        await uartTxCharacteristic.startNotifications();
+        uartTxCharacteristic.addEventListener("characteristicvaluechanged", (e) => {
+          instance.#onUartTx(e);
+        });
+        return instance;
       }
     };
     uBitBLE = class {
@@ -1719,12 +1733,17 @@ var Gamepad = class {
         }
         break;
       case "end":
-      case "cancel":
-        if (this.#touches[gtEvent.touchId].hasOwnProperty("target") && this.#touches[gtEvent.touchId].target != null) {
-          this.#touches[gtEvent.touchId].target.setActive(gtEvent);
+      case "cancel": {
+        const tracked = this.#touches[gtEvent.touchId];
+        if (!tracked) {
+          break;
+        }
+        if (tracked.target != null) {
+          tracked.target.setActive(gtEvent);
         }
         delete this.#touches[gtEvent.touchId];
         break;
+      }
       default:
         console.log("Unknown touch event", gtEvent.type);
     }
@@ -2436,25 +2455,94 @@ function lastInputSummary(sample) {
 
 // src/js/external-input.js
 init_bindings();
+
+// src/js/control-state.js
+function createControlState() {
+  const holders = /* @__PURE__ */ new Map();
+  const listeners3 = [];
+  function emitChange2(controlId, isDown2) {
+    for (let i = 0; i < listeners3.length; i++) {
+      try {
+        listeners3[i](controlId, isDown2);
+      } catch (e) {
+        console.error("control state listener failed:", e);
+      }
+    }
+  }
+  function press(sourceId, controlId) {
+    if (!sourceId || !controlId) {
+      return;
+    }
+    let set = holders.get(controlId);
+    if (!set) {
+      holders.set(controlId, /* @__PURE__ */ new Set([sourceId]));
+      emitChange2(controlId, true);
+      return;
+    }
+    if (set.has(sourceId)) {
+      return;
+    }
+    set.add(sourceId);
+  }
+  function release(sourceId, controlId) {
+    if (!sourceId || !controlId) {
+      return;
+    }
+    const set = holders.get(controlId);
+    if (!set || !set.has(sourceId)) {
+      return;
+    }
+    set.delete(sourceId);
+    if (set.size === 0) {
+      holders.delete(controlId);
+      emitChange2(controlId, false);
+    }
+  }
+  function releaseAll() {
+    const remaining = [...holders.keys()];
+    holders.clear();
+    for (const controlId of remaining) {
+      emitChange2(controlId, false);
+    }
+  }
+  function isDown(controlId) {
+    return holders.has(controlId);
+  }
+  function downs() {
+    return [...holders.keys()];
+  }
+  function holdersOf(controlId) {
+    const set = holders.get(controlId);
+    return set ? [...set] : [];
+  }
+  function onChange2(cb) {
+    if (typeof cb === "function" && !listeners3.includes(cb)) {
+      listeners3.push(cb);
+    }
+  }
+  return { press, release, releaseAll, isDown, downs, holdersOf, onChange: onChange2 };
+}
+
+// src/js/external-input.js
+var SOURCE_BUTTON = "button";
+var SOURCE_STICK = "stick";
+var SOURCE_TOUCH = "touch";
 function createExternalInput({ emit, setVisual, setStick, getBinding } = {}) {
   const resolveButton = getBinding ? (physicalIdx) => getBinding("button", physicalIdx) : getControlForButton;
   const resolveSector = getBinding ? (sector) => getBinding("direction", sector) || [] : getDirectionControls;
-  const held = /* @__PURE__ */ new Set();
+  const state3 = createControlState();
+  state3.onChange((controlId, isDown) => {
+    if (emit) {
+      emit(controlId, isDown ? "touchstart" : "touchend");
+    }
+    if (setVisual) {
+      setVisual(controlId, isDown);
+    }
+  });
   let currentSector = null;
   let lastPhysicalDown = {};
   let captureMode = false;
   let captureCallback = null;
-  function fire(controlId, action) {
-    if (action === "touchstart") {
-      held.add(controlId);
-    } else {
-      held.delete(controlId);
-    }
-    emit(controlId, action);
-    if (setVisual) {
-      setVisual(controlId, action === "touchstart");
-    }
-  }
   function handleButtons(physicalDown) {
     const indices = /* @__PURE__ */ new Set([
       ...Object.keys(lastPhysicalDown),
@@ -2481,7 +2569,11 @@ function createExternalInput({ emit, setVisual, setStick, getBinding } = {}) {
       if (!controlId) {
         continue;
       }
-      fire(controlId, now ? "touchstart" : "touchend");
+      if (now) {
+        state3.press(SOURCE_BUTTON, controlId);
+      } else {
+        state3.release(SOURCE_BUTTON, controlId);
+      }
     }
     lastPhysicalDown = Object.assign({}, physicalDown);
   }
@@ -2494,13 +2586,11 @@ function createExternalInput({ emit, setVisual, setStick, getBinding } = {}) {
     const newControls = resolveSector(newSector);
     for (const id of oldControls) {
       if (!newControls.includes(id)) {
-        fire(id, "touchend");
+        state3.release(SOURCE_STICK, id);
       }
     }
     for (const id of newControls) {
-      if (!oldControls.includes(id)) {
-        fire(id, "touchstart");
-      }
+      state3.press(SOURCE_STICK, id);
     }
     currentSector = newSector;
     if (setStick) {
@@ -2522,16 +2612,21 @@ function createExternalInput({ emit, setVisual, setStick, getBinding } = {}) {
     },
     /** Force-release everything the controller holds (edge 6.3). */
     releaseAll() {
-      for (const id of [...held]) {
-        fire(id, "touchend");
-      }
-      if (currentSector) {
-        for (const id of resolveSector(currentSector)) {
-          fire(id, "touchend");
-        }
-        currentSector = null;
-      }
+      state3.releaseAll();
+      currentSector = null;
       lastPhysicalDown = {};
+    },
+    /** On-screen control touched: press as the "touch" source. */
+    touchDown(controlId) {
+      state3.press(SOURCE_TOUCH, controlId);
+    },
+    /** On-screen control released: drop only the "touch" source. */
+    touchUp(controlId) {
+      state3.release(SOURCE_TOUCH, controlId);
+    },
+    /** Is this control down for ANY source? (on-screen visual re-assert) */
+    isDown(controlId) {
+      return state3.isDown(controlId);
     },
     /** Capture mode: next newly-pressed physical button calls cb(index). */
     beginCapture(cb) {
@@ -2544,7 +2639,11 @@ function createExternalInput({ emit, setVisual, setStick, getBinding } = {}) {
     },
     /** For tests/debugging. */
     heldControls() {
-      return [...held];
+      return state3.downs();
+    },
+    /** Which sources hold a control (for tests/debugging). */
+    holdersOf(controlId) {
+      return state3.holdersOf(controlId);
     }
   };
 }
@@ -3411,11 +3510,6 @@ function sendControlEvent(controlId, action) {
     );
   }
 }
-gamepad.onTouchEvent((e) => {
-  if (e.action === "touchstart" || e.action === "touchend") {
-    sendControlEvent(e.id, e.action);
-  }
-});
 var externalInput = createExternalInput({
   /* controller event -> BLE */
   emit: (controlId, action) => sendControlEvent(controlId, action),
@@ -3423,6 +3517,22 @@ var externalInput = createExternalInput({
   setVisual: (controlId, isDown) => gamepad.setElementActive(controlId, isDown),
   /* stick -> move the on-screen knob for joystick layouts */
   setStick: () => {
+  }
+});
+gamepad.onTouchEvent((e) => {
+  if (e.type === "GamepadJoystick") {
+    return;
+  }
+  if (e.action === "touchstart") {
+    externalInput.touchDown(e.id);
+    return;
+  }
+  if (e.action !== "touchend") {
+    return;
+  }
+  externalInput.touchUp(e.id);
+  if (externalInput.isDown(e.id)) {
+    gamepad.setElementActive(e.id, true);
   }
 });
 start((sample) => {
@@ -3480,28 +3590,48 @@ ubit.onDisconnect(() => {
   document.body.classList.remove("connected");
   face.showState("disconnected");
 });
-var stickSector = null;
-var stickPending = null;
-var stickPendingCount = 0;
+var stickStates = /* @__PURE__ */ new Map();
+function stickStateFor(id) {
+  let s = stickStates.get(id);
+  if (!s) {
+    s = { sector: null, pending: null, pendingCount: 0 };
+    stickStates.set(id, s);
+  }
+  return s;
+}
+function touchStickPress(controlId) {
+  if (externalInput && typeof externalInput.touchDown === "function") {
+    externalInput.touchDown(controlId);
+  } else {
+    const code = CONTROL_CODES[controlId];
+    if (code && ubit.isConnected()) {
+      ubit.sendEvent(MESEvents.MES_DPAD_CONTROLLER_ID, code.down);
+    }
+  }
+}
+function touchStickRelease(controlId) {
+  if (externalInput && typeof externalInput.touchUp === "function") {
+    externalInput.touchUp(controlId);
+  } else {
+    const code = CONTROL_CODES[controlId];
+    if (code && ubit.isConnected()) {
+      ubit.sendEvent(MESEvents.MES_DPAD_CONTROLLER_ID, code.up);
+    }
+  }
+}
 function touchStickSendSector(newSector, oldSector) {
   if (!ubit.isConnected()) {
     return;
   }
   const oldControls = oldSector ? getDirectionControls(oldSector) : [];
+  const newControls = newSector ? getDirectionControls(newSector) : [];
   for (const controlId of oldControls) {
-    if (!getDirectionControls(newSector).includes(controlId)) {
-      const code = CONTROL_CODES[controlId];
-      if (code) {
-        ubit.sendEvent(MESEvents.MES_DPAD_CONTROLLER_ID, code.up);
-      }
+    if (!newControls.includes(controlId)) {
+      touchStickRelease(controlId);
     }
   }
-  const newControls = newSector ? getDirectionControls(newSector) : [];
   for (const controlId of newControls) {
-    const code = CONTROL_CODES[controlId];
-    if (code) {
-      ubit.sendEvent(MESEvents.MES_DPAD_CONTROLLER_ID, code.down);
-    }
+    touchStickPress(controlId);
   }
 }
 gamepad.onTouchEvent((e) => {
@@ -3511,32 +3641,33 @@ gamepad.onTouchEvent((e) => {
   if (e.action !== "touchmove" && e.action !== "touchend") {
     return;
   }
+  const stick = stickStateFor(e.id);
   if (e.action === "touchend") {
-    touchStickSendSector(null, stickSector);
-    stickSector = null;
-    stickPending = null;
-    stickPendingCount = 0;
+    touchStickSendSector(null, stick.sector);
+    stick.sector = null;
+    stick.pending = null;
+    stick.pendingCount = 0;
     return;
   }
   const nx = (typeof e.x === "number" ? e.x : 0) / 100;
   const ny = -(typeof e.y === "number" ? e.y : 0) / 100;
   const dir = directionOf(nx, ny, 0.3);
-  if (dir === stickSector) {
-    stickPending = null;
-    stickPendingCount = 0;
+  if (dir === stick.sector) {
+    stick.pending = null;
+    stick.pendingCount = 0;
     return;
   }
-  if (dir === stickPending) {
-    stickPendingCount++;
+  if (dir === stick.pending) {
+    stick.pendingCount++;
   } else {
-    stickPending = dir;
-    stickPendingCount = 1;
+    stick.pending = dir;
+    stick.pendingCount = 1;
   }
-  if (stickPendingCount >= 2 || dir === null) {
-    const old = stickSector;
-    stickSector = dir;
-    stickPending = null;
-    stickPendingCount = 0;
+  if (stick.pendingCount >= 2 || dir === null) {
+    const old = stick.sector;
+    stick.sector = dir;
+    stick.pending = null;
+    stick.pendingCount = 0;
     touchStickSendSector(dir, old);
   }
 });
