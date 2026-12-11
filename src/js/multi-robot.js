@@ -254,6 +254,12 @@ function wireSlotInput(slot) {
      * press the robot already knows about (observed: A↓ A↓ A↑). The mapper
      * keeps its own held-control state, so it must outlive a re-render. */
     if (slot.externalInput) { return; }
+    /* removeSlot() releases this slot's controller through this hook - it was
+     * never assigned, so the guard there did nothing and the pad stayed bound
+     * to the deleted slot. autoAssignPads() skips pads that already have an
+     * assignedSlot, so every robot added after a removal came up with "No pad"
+     * and ignored a connected controller until it was re-picked by hand. */
+    slot.onUnassign = () => { controller.unassignSlot(slot.id); };
     /* one external-input mapper per slot, resolving bindings from THAT slot's
      * profile (PLAN §4.6) */
     slot.externalInput = createExternalInput({
