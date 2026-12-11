@@ -326,6 +326,16 @@ ubit.onConnect(() => {
     /* drop our own held state too, so the next poll frame re-presses whatever
      * the user is still physically holding */
     externalInput.releaseAll();
+    /* The touch sticks have no poll frame to do that re-press for them: they
+     * only act on a SECTOR CHANGE, and a sector equal to the remembered one is
+     * skipped (see the touchmove handler below). releaseAll() dropped what
+     * they held, so forget the sectors too - otherwise a stick the user is
+     * still holding stays dead until they return it to centre and push again,
+     * and each further move emits releases for a hold already dropped. The
+     * element stays active on purpose: it is still being touched, and the
+     * joystick zeroes its axes when inactive, which would lose the position
+     * the next move has to re-press from. */
+    stickStates.clear();
 });
 
 ubit.onDisconnect(() => {
