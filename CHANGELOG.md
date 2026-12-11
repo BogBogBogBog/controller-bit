@@ -3,6 +3,58 @@
 All notable changes to controller-bit. Versions follow semantic versioning;
 each shipped version also lands on GitHub Pages.
 
+## [2.5.2] - 2026-12-10 — input ownership, per-stick state, UART crash
+
+Every fix below was reproduced on the **built bundle** before being touched,
+and each has a regression test that was verified to FAIL on the old code.
+
+### Fixed
+- **A direction died while another input still held it.** Several sources can
+  hold the same micro:bit button at once (stick `up` → A, pad button 0 → A,
+  the on-screen A). `external-input.js` tracked held controls in one flat
+  `Set`, so whichever source released FIRST sent the UP while the other was
+  still physically held — the robot believed the button was released, and it
+  stayed dead until you pressed it again. That is the reported *"steer forward
+  → forward-right → right → forward … forward will not work any more"*.
+  Input now flows through a reference-counted `createControlState()`
+  (`src/js/control-state.js`): a control is DOWN while **any** source holds it,
+  and downstream sees exactly one DOWN and one UP per aggregate transition.
+  The on-screen touch shares that state, so it cannot double-fire either.
+- **The same control was sent DOWN twice** when the stick sector and a pad
+  button both resolved to it. Now emitted once (same ownership fix).
+- **Layout 9's two joysticks fought each other.** `main.js` kept ONE module-level
+  `stickSector` for every joystick, so pushing the second stick was treated as
+  a sector change of the first and released it (`A↓ A↑ D↓` on the wire).
+  Stick state is now keyed per element id; both sticks can be held at once.
+- **Touch UART notifications crashed.** `UartService.getService()` is static and
+  called `this.#onUartTx(e)` from its listener — a private *instance* method —
+  so every byte the robot sent back threw
+  `TypeError: Receiver must be an instance of class UartService`. The listener
+  is now bound to the constructed instance, and `onUartTx` handlers finally
+  receive the bytes they are called for (they used to be called with no
+  argument at all).
+- **Stray touch/mouse releases threw.** `processGamepadTouchEvent` read
+  `#touches[id].hasOwnProperty` for an id that was never started (a `mouseup`
+  after leaving the canvas, an OS-cancelled gesture, a rotation mid-press) —
+  an uncaught `TypeError` inside a canvas listener. The lookup is guarded, and
+  controls no longer stick after a rotation.
+- **Settings close button was a ~24px tap target.** Given a real 44×44 box
+  (it is the only way out of the full-screen settings modal on a phone).
+- **Flat type hierarchy.** The app title (14px), the body base (13px) and its
+  own version label (13px) were all the same size, so the header read as three
+  equal lines; the modal title (18px over a 13px base) and the helper-card
+  heading (16px over 13px) were likewise below the 1.25× step at which a size
+  change reads as hierarchy. Raised to 18/22/20px and shrank the version label
+  to 12px. `npx impeccable detect dist/` now reports **zero** findings.
+
+### Added
+- `src/js/control-state.js` — reference-counted control ownership (per
+  external-input mapper, so multi-robot slots stay isolated).
+- Regression suites: `realsteer`, `touchsteer`, `touchpad`, `ownership`,
+  `robustness`, `uart`, `blelifecycle`, `externalinput`, `uicheck`
+  (123 assertions across 19 files), plus `tools/contrast-audit.mjs`
+  (WCAG AA check of both themes: 0 failures).
+
 ## [2.2.0] - 2026-12-07 — Multi-Robot Mode
 
 ### Added

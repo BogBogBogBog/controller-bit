@@ -211,7 +211,12 @@ gamepad.onTouchEvent(e => {
 });
 
 /* Single BLE send path for BOTH touch and external controller events
- * (PLAN 4.6/4.7). Replaces the two upstream if/else chains. */
+ * (PLAN 4.6/4.7). Replaces the two upstream if/else chains.
+ *
+ * NOTE: this is the ONLY place that writes a button event to the robot.
+ * Callers must already have resolved ownership - it is driven by
+ * externalInput's aggregate transitions, never called directly by an input
+ * source (that is what produced duplicate DOWNs and premature UPs). */
 function sendControlEvent(controlId, action) {
     const code = CONTROL_CODES[controlId];
     if (!code) { return; }
@@ -222,13 +227,6 @@ function sendControlEvent(controlId, action) {
     }
 }
 
-/* Touch events arrive via the gamepad's touch callbacks. */
-gamepad.onTouchEvent(e => {
-    if (e.action === "touchstart" || e.action === "touchend") {
-        sendControlEvent(e.id, e.action);
-    }
-});
-
 /* External controller wiring (PLAN 4.5-4.7). */
 const externalInput = createExternalInput({
     /* controller event -> BLE */
@@ -237,6 +235,20 @@ const externalInput = createExternalInput({
     setVisual: (controlId, isDown) => gamepad.setElementActive(controlId, isDown),
     /* stick -> move the on-screen knob for joystick layouts */
     setStick: () => { /* knob motion handled in sample() below */ },
+});
+
+/* Touch events arrive via the gamepad's touch callbacks. They go through the
+ * SAME ownership state as the pad, so touching the on-screen A while the pad
+ * already holds A neither double-fires nor releases it when the finger lifts
+ * (the pad is still holding it). */
+gamepad.onTouchEvent(e => {
+    if (e.type === "GamepadJoystick") { return; }   // sticks have their own path
+    if (e.action === "touchstart") { externalInput.touchDown(e.id); return; }
+    if (e.action !== "touchend") { return; }
+    externalInput.touchUp(e.id);
+    /* the button cleared its own pressed look on touchend; keep it lit when
+     * another source (e.g. the pad) still holds this control */
+    if (externalInput.isDown(e.id)) { gamepad.setElementActive(e.id, true); }
 });
 
 controller.start(sample => {
@@ -308,36 +320,66 @@ ubit.onDisconnect(() => {
  * external controller: position -> direction sector -> MES_DPAD button
  * down/up via the standard direction bindings. Works for every layout
  * with a joystick (4's "stick", 9's "left"/"right", editor-added sticks)
- * and honours the user's direction bindings. */
-let stickSector = null;      // current accepted sector of the touch stick
-let stickPending = null;     // candidate sector (hysteresis, PLAN 4.5)
-let stickPendingCount = 0;
+ * and honours the user's direction bindings.
+ *
+ * PER-STICK STATE (2.5.2): layout 9 has TWO joysticks ("left" and "right"),
+ * and the editor can add more. These used to share ONE module-level
+ * `stickSector`, so pushing the second stick was seen as a sector change of
+ * the first and released it - forward died the moment you touched the other
+ * stick. State is now keyed by the joystick's element id. */
+const stickStates = new Map(); // element id -> { sector, pending, pendingCount }
+
+function stickStateFor(id) {
+    let s = stickStates.get(id);
+    if (!s) {
+        s = { sector: null, pending: null, pendingCount: 0 };
+        stickStates.set(id, s);
+    }
+    return s;
+}
+
+/* Every press/release goes through the SAME ownership state as pad buttons,
+ * so two sticks (or a stick and a pad) holding one control emit exactly one
+ * DOWN and one UP. */
+function touchStickPress(controlId) {
+    if (externalInput && typeof externalInput.touchDown === "function") {
+        externalInput.touchDown(controlId);
+    } else {
+        const code = CONTROL_CODES[controlId];
+        if (code && ubit.isConnected()) { ubit.sendEvent(MESEvents.MES_DPAD_CONTROLLER_ID, code.down); }
+    }
+}
+
+function touchStickRelease(controlId) {
+    if (externalInput && typeof externalInput.touchUp === "function") {
+        externalInput.touchUp(controlId);
+    } else {
+        const code = CONTROL_CODES[controlId];
+        if (code && ubit.isConnected()) { ubit.sendEvent(MESEvents.MES_DPAD_CONTROLLER_ID, code.up); }
+    }
+}
 
 function touchStickSendSector(newSector, oldSector) {
     if (!ubit.isConnected()) { return; }
     /* release the old sector's controls first (matches external-input) */
     const oldControls = oldSector ? getDirectionControls(oldSector) : [];
-    for (const controlId of oldControls) {
-        if (!getDirectionControls(newSector).includes(controlId)) {
-            const code = CONTROL_CODES[controlId];
-            if (code) { ubit.sendEvent(MESEvents.MES_DPAD_CONTROLLER_ID, code.up); }
-        }
-    }
     const newControls = newSector ? getDirectionControls(newSector) : [];
-    for (const controlId of newControls) {
-        const code = CONTROL_CODES[controlId];
-        if (code) { ubit.sendEvent(MESEvents.MES_DPAD_CONTROLLER_ID, code.down); }
+    for (const controlId of oldControls) {
+        if (!newControls.includes(controlId)) { touchStickRelease(controlId); }
     }
+    for (const controlId of newControls) { touchStickPress(controlId); }
 }
 
 gamepad.onTouchEvent(e => {
     if (e.type !== "GamepadJoystick") { return; }         // buttons have their own path
     if (e.action !== "touchmove" && e.action !== "touchend") { return; }
 
+    const stick = stickStateFor(e.id);
+
     if (e.action === "touchend") {
-        /* stick released: release everything the sector held */
-        touchStickSendSector(null, stickSector);
-        stickSector = null; stickPending = null; stickPendingCount = 0;
+        /* released: release everything THIS stick's sector held */
+        touchStickSendSector(null, stick.sector);
+        stick.sector = null; stick.pending = null; stick.pendingCount = 0;
         return;
     }
 
@@ -353,19 +395,19 @@ gamepad.onTouchEvent(e => {
     const nx = (typeof e.x === "number" ? e.x : 0) / 100;
     const ny = -(typeof e.y === "number" ? e.y : 0) / 100;
     const dir = controller.directionOf(nx, ny, 0.30);
-    if (dir === stickSector) { stickPending = null; stickPendingCount = 0; return; }
+    if (dir === stick.sector) { stick.pending = null; stick.pendingCount = 0; return; }
 
-    /* hysteresis: accept after 2 consecutive polls in the new sector */
-    if (dir === stickPending) {
-        stickPendingCount++;
+    /* hysteresis: accept after 2 consecutive moves in the new sector */
+    if (dir === stick.pending) {
+        stick.pendingCount++;
     } else {
-        stickPending = dir;
-        stickPendingCount = 1;
+        stick.pending = dir;
+        stick.pendingCount = 1;
     }
-    if (stickPendingCount >= 2 || dir === null) {
-        const old = stickSector;
-        stickSector = dir;
-        stickPending = null; stickPendingCount = 0;
+    if (stick.pendingCount >= 2 || dir === null) {
+        const old = stick.sector;
+        stick.sector = dir;
+        stick.pending = null; stick.pendingCount = 0;
         touchStickSendSector(dir, old);
     }
 });

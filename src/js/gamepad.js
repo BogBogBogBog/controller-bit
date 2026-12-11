@@ -714,13 +714,24 @@ export class Gamepad {
                 break;
 
             case "end":
-            case "cancel":
-                if (this.#touches[gtEvent.touchId].hasOwnProperty("target")
-                    && this.#touches[gtEvent.touchId].target != null) {
-                    this.#touches[gtEvent.touchId].target.setActive(gtEvent);
+            case "cancel": {
+                /* A release can arrive for a touch we never saw start:
+                 *  - a `mouseup` with no matching `mousedown` (pointer left
+                 *    the canvas, then released elsewhere)
+                 *  - a `touchend` for an identifier already removed
+                 *  - an OS-cancelled gesture racing a release (call arrives)
+                 *  - a layout switch wiping the bookkeeping mid-gesture
+                 * Reading .hasOwnProperty on the missing entry threw a
+                 * TypeError inside a canvas listener, aborting the rest of
+                 * the handler. Nothing to release here, so just stop. */
+                const tracked = this.#touches[gtEvent.touchId];
+                if (!tracked) { break; }
+                if (tracked.target != null) {
+                    tracked.target.setActive(gtEvent);
                 }
                 delete this.#touches[gtEvent.touchId];
                 break;
+            }
 
             default:
                 console.log("Unknown touch event", gtEvent.type);

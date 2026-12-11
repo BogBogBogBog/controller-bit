@@ -19,8 +19,12 @@ body {
     left: max(env(safe-area-inset-left, 12px), 12px);
     z-index: 10;
 
+    /* The app title must out-rank the body copy beside it. At 14px it was
+     * level with the 13px base and its own 13px version label, so the header
+     * read as three lines of the same text (detector: flat-type-hierarchy).
+     * 18px gives a clear step without crowding the 44px settings button. */
     h1 {
-        font-size: 14px;
+        font-size: 18px;
         margin: 0;
         color: var(--fg-z1);
         font-weight: 500;
@@ -30,9 +34,10 @@ body {
      * "which build am I actually running?" */
     .version {
         display: block;
-        font-size: 13px;
+        font-size: 12px;
         font-weight: 600;
         color: var(--accent);
+        letter-spacing: 0.02em;
     }
 }
 

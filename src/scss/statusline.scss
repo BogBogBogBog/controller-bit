@@ -128,7 +128,9 @@
     color: var(--fg-z1);
     text-align: center;
 
-    h2 { font-size: 16px; margin: 0 0 6px 0; font-weight: 500; color: var(--fg-z2); }
+    /* heading vs its 13px body copy was a 1.23x step, just under the 1.25x
+     * at which a size change reads as hierarchy rather than emphasis. */
+    h2 { font-size: 20px; margin: 0 0 6px 0; font-weight: 500; color: var(--fg-z2); }
     p  { font-size: 13px; margin: 0 0 12px 0; color: var(--fg-base); }
     button {
         background-color: var(--accent);

@@ -52,9 +52,29 @@
         border-bottom: 1px solid var(--hairline);
         padding: 12px 16px;
 
-        h1 { font-size: 18px; margin: 0; font-weight: 500; }
+        /* a real heading step above body text: 18px over a 13px base was a
+         * 1.14x ratio, so the modal title read as bold body copy
+         * (detector: flat-type-hierarchy). 22px gives the 1.25x the eye needs
+         * to parse it as a heading. */
+        h1 { font-size: 22px; margin: 0; font-weight: 500; }
 
+        /* the close button is the ONLY way out of a full-screen modal on a
+         * phone: give it a real 44px tap target instead of letting the icon
+         * size it (it measured ~24px before). */
         button { margin-left: auto; }
+        .close-settings {
+            width: 44px;
+            height: 44px;
+            min-width: 44px;
+            padding: 0;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.1em;
+            line-height: 1;
+            border-radius: 10px;
+            cursor: pointer;
+        }
     }
 
     select {

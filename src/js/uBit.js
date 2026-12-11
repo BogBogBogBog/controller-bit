@@ -176,8 +176,9 @@ class UartService extends BluetoothService {
     }
 
     #onUartTx(e) {
+        const bytes = uartBytesFromEvent(e);
         for (let i = 0; i < this.handlers.length; i++) {
-            this.handlers[i]();
+            this.handlers[i](bytes);
         }
     }
 
@@ -192,14 +193,24 @@ class UartService extends BluetoothService {
         console.debug("Getting Uart characteristics");
         
         let uartTxCharacteristic = await service.getCharacteristic(UART_TX_CHARACTERISTIC_UUID);
-        await uartTxCharacteristic.startNotifications();
-        await uartTxCharacteristic.addEventListener("characteristicvaluechanged", (e) => {
-            this.#onUartTx(e);
-        });
 
         let uartRxCharacteristic = await service.getCharacteristic(UART_RX_CHARACTERISTIC_UUID);
 
-        return new UartService(service, uartTxCharacteristic, uartRxCharacteristic);
+        const instance = new UartService(service, uartTxCharacteristic, uartRxCharacteristic);
+
+        /* The notification listener MUST be bound to the INSTANCE. This is a
+         * static method, so `this` is the class, not the service - the old
+         * `this.#onUartTx(e)` threw
+         *   TypeError: Receiver must be an instance of class UartService
+         * on every UART byte the robot sent back (serial.writeLine etc.).
+         * Attaching after construction also guarantees `handlers` exists and
+         * that the listener can never outlive the instance. */
+        await uartTxCharacteristic.startNotifications();
+        uartTxCharacteristic.addEventListener("characteristicvaluechanged", (e) => {
+            instance.#onUartTx(e);
+        });
+
+        return instance;
     }
 
 
@@ -386,9 +397,20 @@ function getSupportedProperties(characteristic) {
 }
 
 function eventByteArrayToString(event) {
-    let receivedData = [];
-    for (var i = 0; i < event.target.value.byteLength; i++) {
-        receivedData[i] = event.target.value.getUint8(i);
+    return String.fromCharCode.apply(null, uartBytesFromEvent(event));
+}
+
+/* Bytes the micro:bit sent over the UART TX characteristic, as a plain
+ * array. Handlers used to be called with NO argument, so a consumer could
+ * never read what the robot actually wrote back. A missing/malformed payload
+ * yields an empty array instead of throwing inside a Web Bluetooth listener. */
+function uartBytesFromEvent(event) {
+    const value = event && event.target && event.target.value;
+    if (!value) { return []; }
+    const out = [];
+    const len = typeof value.byteLength === "number" ? value.byteLength : 0;
+    for (let i = 0; i < len; i++) {
+        out.push(value.getUint8(i));
     }
-    return String.fromCharCode.apply(null, receivedData);
+    return out;
 }
