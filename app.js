@@ -113,7 +113,7 @@ function uartBytesFromEvent(event) {
   }
   return out;
 }
-var UART_SERVICE_UUID, UART_TX_CHARACTERISTIC_UUID, UART_RX_CHARACTERISTIC_UUID, EVENT_SERVICE_UUID, CLIENTEVENT_CHARACTERISTIC_UUID, MESEvents, BluetoothService, EventService, UartService, uBitBLE;
+var UART_SERVICE_UUID, UART_TX_CHARACTERISTIC_UUID, UART_RX_CHARACTERISTIC_UUID, EVENT_SERVICE_UUID, CLIENTEVENT_CHARACTERISTIC_UUID, MESEvents, MAX_WRITE_ATTEMPTS, RETRY_BACKOFF_MS, BluetoothService, EventService, UartService, uBitBLE;
 var init_uBit = __esm({
   "src/js/uBit.js"() {
     init_notification();
@@ -141,6 +141,8 @@ var init_uBit = __esm({
       MES_DPAD_BUTTON_4_DOWN: 15,
       MES_DPAD_BUTTON_4_UP: 16
     };
+    MAX_WRITE_ATTEMPTS = 3;
+    RETRY_BACKOFF_MS = 30;
     BluetoothService = class {
       gattEventQueue = [];
       SERVICE_UUID = null;
@@ -158,7 +160,15 @@ var init_uBit = __esm({
         }
         const job = this.gattEventQueue.shift();
         this.writeInFlight = true;
-        Promise.resolve().then(job).catch((e) => console.debug("GATT write dropped:", e && e.message)).then(() => {
+        Promise.resolve().then(job).catch((e) => {
+          const attempts = (job.__attempts || 0) + 1;
+          if (attempts <= MAX_WRITE_ATTEMPTS) {
+            job.__attempts = attempts;
+            this.gattEventQueue.unshift(job);
+            return new Promise((r) => setTimeout(r, RETRY_BACKOFF_MS));
+          }
+          console.debug("GATT write dropped after retries:", e && e.message);
+        }).then(() => {
           this.writeInFlight = false;
           if (this.gattEventQueue.length > 0) {
             this.doGattEvent();
@@ -282,8 +292,23 @@ var init_uBit = __esm({
         this.onConnectCallback = [];
         this.onDisconnectCallback = [];
       }
-      #onDisconnect(e) {
+      /**
+       * Bind the disconnect handler for ONE connection. The device is captured
+       * here rather than read from the event, so the check is reliable even
+       * where a browser delivers the event without a usable `target`.
+       */
+      #listenForDisconnect(device) {
+        device.addEventListener("gattserverdisconnected", (e) => {
+          this.#onDisconnect(e, device);
+        });
+      }
+      #onDisconnect(e, source) {
         console.debug("Device disconnected", e);
+        const from = source || e && e.target;
+        if (from && this.device && from !== this.device) {
+          console.debug("Ignoring disconnect from a superseded device");
+          return;
+        }
         if (this.eventService) {
           this.eventService.stopPump();
         }
@@ -328,7 +353,7 @@ var init_uBit = __esm({
        */
       async reattach(device) {
         this.device = device;
-        this.device.addEventListener("gattserverdisconnected", (e) => this.#onDisconnect(e));
+        this.#listenForDisconnect(device);
         console.log("Reconnecting to device", this.device.name, this.device.id);
         console.debug("Connection to GATT server...");
         const server = await this.device.gatt.connect();
@@ -359,7 +384,7 @@ var init_uBit = __esm({
           filters: [{ namePrefix: "BBC micro:bit" }],
           optionalServices: [EVENT_SERVICE_UUID, UART_SERVICE_UUID]
         });
-        this.device.addEventListener("gattserverdisconnected", (e) => this.#onDisconnect(e));
+        this.#listenForDisconnect(this.device);
         console.log("Connected to new device", this.device.name, this.device.id);
         console.debug("Connection to GATT server...");
         const server = await this.device.gatt.connect();
@@ -412,6 +437,35 @@ var init_uBit = __esm({
 });
 
 // src/js/bindings.js
+function sanitiseDirections(raw) {
+  const out = Object.assign({}, DEFAULT_DIRECTION_MAP);
+  if (!raw || typeof raw !== "object") {
+    return out;
+  }
+  for (const [sector, value] of Object.entries(raw)) {
+    if (!Array.isArray(value)) {
+      continue;
+    }
+    out[sector] = value.filter((id) => CONTROL_CODES.hasOwnProperty(id));
+  }
+  return out;
+}
+function sanitiseButtons(raw) {
+  const out = Object.assign({}, DEFAULT_BUTTON_MAP);
+  if (!raw || typeof raw !== "object") {
+    return out;
+  }
+  for (const [idx, control] of Object.entries(raw)) {
+    if (typeof control !== "string") {
+      continue;
+    }
+    if (!CONTROL_CODES.hasOwnProperty(control)) {
+      continue;
+    }
+    out[idx] = control;
+  }
+  return out;
+}
 function load() {
   if (state) {
     return state;
@@ -422,9 +476,15 @@ function load() {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === "object" && parsed.buttons && typeof parsed.buttons === "object" && parsed.directions && typeof parsed.directions === "object") {
         state = {
-          buttons: Object.assign({}, DEFAULT_BUTTON_MAP, parsed.buttons),
-          directions: Object.assign({}, DEFAULT_DIRECTION_MAP, parsed.directions)
+          buttons: sanitiseButtons(parsed.buttons),
+          directions: sanitiseDirections(parsed.directions)
         };
+        if (JSON.stringify(state) !== JSON.stringify({
+          buttons: parsed.buttons,
+          directions: parsed.directions
+        })) {
+          save2();
+        }
         return state;
       }
     }
@@ -952,6 +1012,12 @@ var LAYOUTS = {
     { kind: "joystick", id: "right", x: 40, y: 0, alignX: "right", alignY: "center", lockY: true, bindLeft: "ArrowLeft", bindRight: "ArrowRight" }
   ]
 };
+var LAYOUT_OPTIONS = [
+  { value: "1", label: "DPad + Buttons" },
+  { value: "2", label: "DPad + DPad" },
+  { value: "4", label: "Joystick + Buttons (1/2/3/4)" },
+  { value: "9", label: "Joystick + Joystick (Needs more advanced micro:bit code)" }
+];
 var LAYOUTS_PORTRAIT = {
   "1": [
     { kind: "button", id: "3", x: 0, y: -42, alignX: "center", alignY: "center", shape: "round", keyboardButton: "3", altText: "3", altTextAlign: "bottom" },
@@ -1929,7 +1995,7 @@ function detectPadProfile(pad) {
     return { profile: "android-triggers", mapping };
   }
   const id = String(pad.id || "");
-  if (/DualShock|DualSense|Wireless Controller/i.test(id)) {
+  if (/DualShock|DualSense|Sony Interactive Entertainment|PlayStation/i.test(id) || /Vendor:?\s*054c/i.test(id)) {
     return { profile: "ps-raw", mapping };
   }
   if (/Nintendo|Switch|Pro Controller|Joy-Con/i.test(id)) {
@@ -2196,15 +2262,26 @@ var state2 = {
   onGamepadsChanged: null
   // callback(connectedList) on connect/disconnect
 };
+function gamepadList() {
+  const raw = typeof navigator !== "undefined" && navigator.getGamepads ? navigator.getGamepads() : null;
+  if (!raw) {
+    return [];
+  }
+  const out = [];
+  const len = typeof raw.length === "number" ? raw.length : 0;
+  for (let i = 0; i < len; i++) {
+    out.push(raw[i] || null);
+  }
+  return out;
+}
 function activeGamepad() {
   if (state2.activeIndex === null) {
     return null;
   }
-  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-  return pads[state2.activeIndex] || null;
+  return gamepadList()[state2.activeIndex] || null;
 }
 function connectedList() {
-  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  const pads = gamepadList();
   const out = [];
   for (const p of pads) {
     if (p) {
@@ -2241,7 +2318,7 @@ function chooseActive() {
   if (state2.activeIndex !== null) {
     return;
   }
-  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  const pads = gamepadList();
   for (const p of pads) {
     if (p) {
       state2.activeIndex = p.index;
@@ -2253,13 +2330,23 @@ function chooseActive() {
   }
 }
 function handleConnect(e) {
-  state2.gamepads[e.gamepad.index] = { id: e.gamepad.id, connected: true };
+  const gp = e && e.gamepad;
+  if (!gp || typeof gp.index !== "number") {
+    fireGamepadsChanged();
+    return;
+  }
+  state2.gamepads[gp.index] = { id: gp.id, connected: true };
   chooseActive();
   fireGamepadsChanged();
 }
 function handleDisconnect(e) {
-  delete state2.gamepads[e.gamepad.index];
-  if (e.gamepad.index === state2.activeIndex) {
+  const gp = e && e.gamepad;
+  if (!gp || typeof gp.index !== "number") {
+    fireGamepadsChanged();
+    return;
+  }
+  delete state2.gamepads[gp.index];
+  if (gp.index === state2.activeIndex) {
     state2.activeIndex = null;
     state2.lastDirection = null;
     state2.pendingDirection = null;
@@ -2327,7 +2414,7 @@ function unassignSlot(slotId) {
   return removed;
 }
 function listPads() {
-  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  const pads = gamepadList();
   const out = [];
   for (const p of pads) {
     if (p) {
@@ -2395,7 +2482,7 @@ function poll() {
     chooseActive();
   }
   if (state2.onSlotSample) {
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    const pads = gamepadList();
     for (const [idx, slotId] of state2.assignments) {
       const pad = pads[idx];
       if (!pad) {
@@ -3041,6 +3128,12 @@ function renderGridCell(slot) {
   return cell;
 }
 function wireSlotInput(slot) {
+  if (slot.externalInput) {
+    return;
+  }
+  slot.onUnassign = () => {
+    unassignSlot(slot.id);
+  };
   slot.externalInput = createExternalInput({
     emit: (controlId, action) => {
       if (!slot.connected) {
@@ -3404,8 +3497,9 @@ document.querySelector(".settings-dialog #layout").addEventListener("change", (v
   localStorage.setItem("gamepadLayout", v.target.value);
   document.querySelector(".button-states pre").innerHTML = "No buttons pressed yet";
 });
-if (localStorage.getItem("gamepadLayout") === null) {
-  localStorage.setItem("gamepadLayout", "1");
+var DEFAULT_LAYOUT_ID = "1";
+if (!LAYOUT_OPTIONS.some((o) => o.value === localStorage.getItem("gamepadLayout"))) {
+  localStorage.setItem("gamepadLayout", DEFAULT_LAYOUT_ID);
 }
 gamepad.setGamepadLayout(localStorage.getItem("gamepadLayout"));
 document.querySelector(".button-states pre").innerHTML = "No buttons pressed yet";
@@ -3495,6 +3589,7 @@ gamepad.onTouchEvent((e) => {
   }
   document.querySelector(".button-states pre").innerHTML = debugString;
 });
+var wireHeld = /* @__PURE__ */ new Set();
 function sendControlEvent(controlId, action) {
   const code = CONTROL_CODES[controlId];
   if (!code) {
@@ -3508,6 +3603,11 @@ function sendControlEvent(controlId, action) {
       MESEvents.MES_DPAD_CONTROLLER_ID,
       action === "touchstart" ? code.down : code.up
     );
+    if (action === "touchstart") {
+      wireHeld.add(controlId);
+    } else {
+      wireHeld.delete(controlId);
+    }
   }
 }
 var externalInput = createExternalInput({
@@ -3585,6 +3685,15 @@ addEventListener("gamepaddisconnected", () => {
 ubit.onConnect(() => {
   document.body.classList.add("connected");
   face.showState("connected");
+  for (const controlId of wireHeld) {
+    const code = CONTROL_CODES[controlId];
+    if (code) {
+      ubit.sendEvent(MESEvents.MES_DPAD_CONTROLLER_ID, code.up);
+    }
+  }
+  wireHeld.clear();
+  externalInput.releaseAll();
+  stickStates.clear();
 });
 ubit.onDisconnect(() => {
   document.body.classList.remove("connected");
@@ -3838,9 +3947,7 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
     if (!selectedId) {
       return;
     }
-    const over = loadCustom()[gamepad.currentOrientationKey] || {};
-    const count = Object.keys(over).length + gamepad.registeredElements.length;
-    if (count <= 1) {
+    if (gamepad.registeredElements.length <= 1) {
       return;
     }
     setElementOverride(gamepad.currentOrientationKey, selectedId, { removed: true });
