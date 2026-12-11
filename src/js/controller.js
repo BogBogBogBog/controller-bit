@@ -159,14 +159,35 @@ const state = {
     onGamepadsChanged: null, // callback(connectedList) on connect/disconnect
 };
 
+/**
+ * Snapshot of connected pads as a REAL array.
+ *
+ * navigator.getGamepads() returns a GamepadList. On Safari (and therefore every
+ * browser on macOS/iOS, plus some Chromium builds) that is array-LIKE - it has
+ * `length` and numeric indices but no Symbol.iterator, so `for (const p of pads)`
+ * throws "pads is not iterable". That exception fired inside chooseActive() /
+ * poll(), which killed the animation-frame chain: the pad stayed listed as
+ * connected and no input ever appeared. Always iterate through this.
+ */
+export function gamepadList() {
+    const raw = (typeof navigator !== "undefined" && navigator.getGamepads)
+        ? navigator.getGamepads()
+        : null;
+    if (!raw) { return []; }
+    /* fast path: a real array (every platform we can index works either way) */
+    const out = [];
+    const len = typeof raw.length === "number" ? raw.length : 0;
+    for (let i = 0; i < len; i++) { out.push(raw[i] || null); }
+    return out;
+}
+
 export function activeGamepad() {
     if (state.activeIndex === null) { return null; }
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-    return pads[state.activeIndex] || null;
+    return gamepadList()[state.activeIndex] || null;
 }
 
 function connectedList() {
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    const pads = gamepadList();
     const out = [];
     for (const p of pads) {
         if (p) { out.push({ index: p.index, id: p.id, active: p.index === state.activeIndex }); }
@@ -196,7 +217,7 @@ function fireGamepadsChanged() {
 
 function chooseActive() {
     if (state.activeIndex !== null) { return; } // first wins (PLAN 2.9)
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    const pads = gamepadList();
     for (const p of pads) {
         if (p) { state.activeIndex = p.index; break; }
     }
@@ -298,7 +319,7 @@ export function unassignSlot(slotId) {
 }
 
 export function listPads() {
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    const pads = gamepadList();
     const out = [];
     for (const p of pads) {
         if (p) { out.push({ index: p.index, id: p.id, assignedSlot: state.assignments.get(p.index) || null }); }
@@ -378,7 +399,7 @@ function poll() {
     if (state.onSlotSample) {
         /* multi mode: poll every assigned pad, each against its own state and
          * its own per-player settings */
-        const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+        const pads = gamepadList();
         for (const [idx, slotId] of state.assignments) {
             const pad = pads[idx];
             if (!pad) { continue; }

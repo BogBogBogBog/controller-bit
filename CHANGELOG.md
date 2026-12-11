@@ -3,6 +3,36 @@
 All notable changes to controller-bit. Versions follow semantic versioning;
 each shipped version also lands on GitHub Pages.
 
+## [2.5.4] - 2026-12-11 — macOS external controllers
+
+Both bugs below were reproduced against the built bundle with macOS-shaped pads
+and are verified to fail on the old code (`tests/macos.test.mjs`, 2/6 failing
+pre-fix, consistently).
+
+### Fixed
+- **macOS Safari: a connected controller showed no input at all.**
+  `navigator.getGamepads()` returns a `GamepadList`, which on Safari (and
+  therefore every browser on macOS/iOS) is array-LIKE — it has `length` and
+  indices but no iterator — so `for (const p of pads)` threw
+  `TypeError: pads is not iterable`. That threw inside `chooseActive()` at boot
+  and inside `poll()` every frame, killing the animation-frame chain: the pad
+  stayed listed as connected and not one input ever appeared. All five call
+  sites now go through one `gamepadList()` snapshot helper.
+- **A generic Bluetooth pad was misdetected as PlayStation and lost button 0.**
+  `pad-normalise.js` treated any id containing "Wireless Controller" as
+  PlayStation raw order. macOS reports *ordinary third-party* Bluetooth pads
+  under exactly that id, so button 0 was remapped to index 2 and pressing it
+  never reached the game. Detection now requires a real Sony signal —
+  `DualShock` / `DualSense` / `Sony` / `PlayStation`, or the Sony USB vendor id
+  `054c` (which is what a bare macOS PS4 pad actually carries, e.g.
+  `Wireless Controller (Vendor: 054c Product: 05c4)`).
+
+### Added
+- `tests/macos.test.mjs`: macOS Chrome + Xbox, macOS Chrome + DualSense,
+  macOS Safari + DualSense / Switch Pro / bare-id pads, and a non-iterable
+  `GamepadList` (Safari) — each asserting a held button reaches the on-screen
+  control.
+
 ## [2.5.3] - 2026-12-11 — gamepad event guards, multi-robot re-render
 
 ### Fixed

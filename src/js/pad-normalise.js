@@ -46,9 +46,19 @@ export function detectPadProfile(pad) {
         return { profile: "android-triggers", mapping };
     }
 
-    // PlayStation raw: id mentions DualShock/DualSense AND mapping is empty
+    /* PlayStation raw: the raw face order only applies when the driver tells
+     * us it is a Sony pad. "Wireless Controller" alone is NOT enough: macOS
+     * reports generic third-party Bluetooth pads under exactly that id, and
+     * treating them as PlayStation raw remapped button 0 to index 2, so a
+     * pressed button never reached the game (macOS: "controller does not show
+     * input").
+     *
+     * Disambiguate on the Sony USB vendor id (054c) when present - that is the
+     * reliable signal, and it is the only one a bare macOS PS4 pad carries:
+     * "Wireless Controller (Vendor: 054c Product: 05c4)". */
     const id = String(pad.id || "");
-    if (/DualShock|DualSense|Wireless Controller/i.test(id)) {
+    if (/DualShock|DualSense|Sony Interactive Entertainment|PlayStation/i.test(id)
+        || /Vendor:?\s*054c/i.test(id)) {
         return { profile: "ps-raw", mapping };
     }
     if (/Nintendo|Switch|Pro Controller|Joy-Con/i.test(id)) {
