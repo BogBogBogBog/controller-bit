@@ -3,6 +3,87 @@
 All notable changes to controller-bit. Versions follow semantic versioning;
 each shipped version also lands on GitHub Pages.
 
+## [2.5.6] - 2026-12-11 — input state, storage and multi-robot fixes
+
+Nine bugs across five subsystems, each reproduced against the built bundle and
+each preserved as a regression test that **fails on the old code**.
+
+### Fixed — BLE session state (2.5.5)
+- **A button held across a reconnect never sent its DOWN.** The app's held-set
+  survived the outage, so the still-held control looked "already held" on
+  connect and the first press after any BLE blip silently did nothing — you had
+  to press twice. Multi-robot already resynced; single mode never did.
+- **A release that happened while disconnected was stranded.** The DOWN was
+  accepted by the robot, then the link died and the GATT queue discarded the
+  UP, leaving the robot believing the button was held forever. Reconnect now
+  replays exactly the missing UPs, tracked per connection.
+- **A rejection from the moment the link comes back.** `onConnect` fires before
+  the first poll frame, so a retry that lands in that window used to be lost.
+
+### Fixed — touch input
+- **A touch stick stayed dead after a reconnect.** `onConnect` relies on the
+  next poll frame to re-press what is still held, which works for pad buttons.
+  Touch sticks are not polled — they act only on a *sector change* — so the
+  remembered sector made the still-held stick a no-op. You had to return the
+  stick to centre and push again. Same class as the pad-button bug, different
+  input source, so the 2.5.5 fix did not cover it.
+
+### Fixed — BLE transport
+- **A transient GATT write rejection silently lost the event.** The rejected job
+  was shifted off the queue and only logged; nothing retried it. A lost UP
+  leaves the robot believing the button is held, a lost DOWN means the press
+  never happened. Retries are capped and front-of-queue, so FIFO holds and an
+  UP can never overtake its own DOWN.
+- **An abandoned device's disconnect tore down the live connection.** Moving to
+  a new device left the old one holding its `gattserverdisconnected` listener.
+  When it finally dropped — often minutes later — its handler stopped the
+  *current* connection's pump. The live link then accepted events into a queue
+  nothing drained: connected, controls listed, no control at all, no error.
+
+### Fixed — multi-robot
+- **Removing a robot left its controller bound to the dead slot.** The
+  `slot.onUnassign` hook that `removeSlot()` relies on was never assigned, so
+  the guard did nothing. Every robot added afterwards came up unbound and
+  ignored a connected pad until it was re-picked by hand.
+
+### Fixed — storage
+- **One corrupt stored value killed the entire joystick.** `bindings.js`
+  validated that `directions` is an object but never that its values are
+  arrays, so a stored `{up: 5}` threw on every stick sample and all eight
+  sectors died. Storage is editable in DevTools and survives upgrades. Invalid
+  sectors now fall back per-sector, and the repaired form is written back.
+- **A layout id that no longer exists rendered a blank stage** — no controls and
+  no way back except editing storage by hand. Latent rather than live today
+  (only ids 1/2/4/9 have ever shipped), but storage outlives releases.
+
+### Fixed — UI
+- **The layout editor could delete every control.** Its "never leave an empty
+  layout" guard counted the stored override map *plus* the registered elements,
+  but the override map holds the `{removed:true}` rows the guard itself writes,
+  so the total grew with each removal and `count <= 1` became unreachable.
+  Layout 4 went 5 controls → 0. It now counts only what is on the canvas.
+
+### Added
+- `src/js/robot-model.js`: an explicit model of the firmware's "which buttons
+  are down" table. Every input bug in this app has been about that table, and
+  until now each test re-derived it from the wire with its own ad-hoc loop —
+  each disagreeing slightly about session boundaries, which is how a fuzzer
+  reports its own modelling bugs as app bugs.
+- `tests/fuzz-control.test.mjs`: adversarial gesture fuzzer asserting the robot
+  ends idle (I1), the pipeline never throws (I2), nothing is left lit (I3), and
+  the pump serialises writes (I4). Seed-reproducible.
+- Regression suites: `robot-model`, `disconnect-hold`, `disconnect-session`,
+  `disconnect-state`, `touch-reconnect`, `blefailures`, `storage-corrupt`,
+  `slot-unassign`, `editor-empty`.
+- `harness.boot()` gains a `storage` option, seeding `localStorage` *before* the
+  bundle runs — the only way to test what a user actually arrives with.
+
+### Test notes
+- 159 assertions across 32 files, all green.
+- `tests/multidup.test.mjs` and `tests/multirewire.test.mjs` remain
+  **timing-dependent weak guards** (documented under 2.5.3). They are not
+  counted as proof of anything.
+
 ## [2.5.4] - 2026-12-11 — macOS external controllers
 
 Both bugs below were reproduced against the built bundle with macOS-shaped pads
