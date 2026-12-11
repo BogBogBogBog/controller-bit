@@ -71,6 +71,37 @@ const STORAGE_KEY = "controllerBindingsV2";
 let state = null; // { buttons: {idxStr: controlId}, directions: {sector: [ids]} }
 const listeners = [];
 
+/**
+ * One direction sector from stored data.
+ *
+ * Stored values are hostile: storage survives upgrades and is editable in
+ * DevTools, so `directions` can hold anything. A non-array here used to reach
+ * `.slice()` on the next stick sample and throw every frame, which killed the
+ * whole joystick - not just that sector. Anything unusable falls back to the
+ * documented default for that sector.
+ */
+function sanitiseDirections(raw) {
+    const out = Object.assign({}, DEFAULT_DIRECTION_MAP);
+    if (!raw || typeof raw !== "object") { return out; }
+    for (const [sector, value] of Object.entries(raw)) {
+        if (!Array.isArray(value)) { continue; }            // keep the default
+        out[sector] = value.filter((id) => CONTROL_CODES.hasOwnProperty(id));
+    }
+    return out;
+}
+
+/** One physical-button -> control map from stored data (same reasoning). */
+function sanitiseButtons(raw) {
+    const out = Object.assign({}, DEFAULT_BUTTON_MAP);
+    if (!raw || typeof raw !== "object") { return out; }
+    for (const [idx, control] of Object.entries(raw)) {
+        if (typeof control !== "string") { continue; }      // keep the default
+        if (!CONTROL_CODES.hasOwnProperty(control)) { continue; }
+        out[idx] = control;
+    }
+    return out;
+}
+
 function load() {
     if (state) { return state; }
     try {
@@ -81,9 +112,17 @@ function load() {
                 && parsed.buttons && typeof parsed.buttons === "object"
                 && parsed.directions && typeof parsed.directions === "object") {
                 state = {
-                    buttons: Object.assign({}, DEFAULT_BUTTON_MAP, parsed.buttons),
-                    directions: Object.assign({}, DEFAULT_DIRECTION_MAP, parsed.directions),
+                    buttons: sanitiseButtons(parsed.buttons),
+                    directions: sanitiseDirections(parsed.directions),
                 };
+                /* If we rejected anything, write the repaired form back.
+                 * Otherwise the corruption stays in storage and every reload
+                 * starts from the same broken value. */
+                if (JSON.stringify(state) !== JSON.stringify({
+                    buttons: parsed.buttons, directions: parsed.directions,
+                })) {
+                    save();
+                }
                 return state;
             }
         }

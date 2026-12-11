@@ -92,9 +92,14 @@ export function makePad(id = "Xbox Wireless Controller") {
 
 /**
  * Boot dist/app.js in jsdom with the given pads and a fake micro:bit.
+ *
+ * `storage` seeds localStorage BEFORE the bundle runs, which is the only way
+ * to test what a user arrives with: a value written by an older version, hand
+ * edited in DevTools, or left behind by a different tab.
+ *
  * @returns {Promise<{window, document, ble, pads, errors}>}
  */
-export async function boot({ pads = [], writeMs = 5, width = 800, height = 400 } = {}) {
+export async function boot({ pads = [], writeMs = 5, width = 800, height = 400, storage = {} } = {}) {
     const html = fs.readFileSync(path.join(DIST, "index.html"), "utf8");
     const dom = new JSDOM(html, {
         url: "https://bogbogbogbog.github.io/controller-bit/",
@@ -129,6 +134,8 @@ export async function boot({ pads = [], writeMs = 5, width = 800, height = 400 }
     window.addEventListener("error", (e) => errors.push(String(e.message || e.error)));
     const origErr = window.console.error;
     window.console.error = (...a) => { errors.push(a.map(String).join(" ")); origErr.apply(window.console, a); };
+
+    for (const [k, v] of Object.entries(storage)) { window.localStorage.setItem(k, v); }
 
     dom.window.eval(fs.readFileSync(path.join(DIST, "app.js"), "utf8"));
     await wait(250);

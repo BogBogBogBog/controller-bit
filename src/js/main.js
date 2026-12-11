@@ -9,6 +9,7 @@ import { createExternalInput } from './external-input.js';
 import { createUbitFace } from './ubitface.js';
 import { initShell } from './shell.js';
 import * as layouteditor from './layouteditor.js';
+import { LAYOUT_OPTIONS } from './layouts.js';
 import { isMultiRobotMode, setMultiRobotMode, initMultiRobot, teardownMultiRobot } from './multi-robot.js';
 
 /* aliases used by the settings UI below */
@@ -113,7 +114,15 @@ document.querySelector(".settings-dialog #layout").addEventListener("change", (v
     localStorage.setItem("gamepadLayout", v.target.value);
     document.querySelector(".button-states pre").innerHTML = "No buttons pressed yet";
 });
-if (localStorage.getItem("gamepadLayout") === null) { localStorage.setItem("gamepadLayout", "1"); }
+/* A stored layout id that no longer exists must not be trusted: setGamepadLayout
+ * would render an empty stage and the user would have no controls at all and no
+ * way back except editing storage by hand. This is reachable in the field -
+ * storage outlives releases, so dropping or renaming a layout strands every
+ * user who had it selected. */
+const DEFAULT_LAYOUT_ID = "1";
+if (!LAYOUT_OPTIONS.some((o) => o.value === localStorage.getItem("gamepadLayout"))) {
+    localStorage.setItem("gamepadLayout", DEFAULT_LAYOUT_ID);
+}
 gamepad.setGamepadLayout(localStorage.getItem("gamepadLayout"));
 document.querySelector(".button-states pre").innerHTML = "No buttons pressed yet";
 document.querySelector(".settings-dialog #layout").value = localStorage.getItem("gamepadLayout");
