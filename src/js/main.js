@@ -640,9 +640,16 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
 
     removeBtn.addEventListener("click", () => {
         if (!selectedId) { return; }
-        const over = layouteditor.loadCustom()[gamepad.currentOrientationKey] || {};
-        const count = Object.keys(over).length + gamepad.registeredElements.length;
-        if (count <= 1) { return; } // never leave an empty layout
+        /* Never leave an empty layout. Count the controls actually ON the
+         * canvas - registeredElements already includes editor-added rows and
+         * excludes removed ones.
+         *
+         * This used to add Object.keys(over).length, the stored override map,
+         * which also holds the {removed:true} entries this guard has just
+         * written and every "add:" row already counted above. The total grew
+         * with each removal, so the guard never fired: removing all five
+         * controls of layout 4 left a blank canvas with nothing to press. */
+        if (gamepad.registeredElements.length <= 1) { return; }
         layouteditor.setElementOverride(gamepad.currentOrientationKey, selectedId, { removed: true });
         gamepad.refreshLayout();
         selectedId = null;
