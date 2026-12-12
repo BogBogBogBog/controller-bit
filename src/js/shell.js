@@ -50,10 +50,10 @@ export function setThemeMode(mode) {
 
 /**
  * Wire onboarding + theme + helper card to the DOM. Idempotent.
- * deps: {document, showConnect(), face} — face is the ubit-face instance.
+ * deps: {document, showConnect()}
  */
 export function initShell(deps) {
-    const { document, face } = deps;
+    const { document } = deps;
 
     /* ---- theme ---- */
     const media = matchMedia("(prefers-color-scheme: dark)");

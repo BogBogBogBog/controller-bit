@@ -43,6 +43,26 @@
     }
 }
 
+/* connection state as one dot (PLAN §5.3): green / red / grey, no animation */
+.status-dot {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    margin-left: 12px;
+    margin-left: calc(env(safe-area-inset-left) + 12px);
+    margin-right: 6px;
+    background-color: var(--fg-base); /* unknown + unavailable */
+
+    &[data-state="connected"] { background-color: var(--success); }
+    &[data-state="disconnected"] { background-color: var(--danger); }
+}
+
+.status-label {
+    font-size: 12px;
+    color: var(--fg-base);
+}
+
 .connection {
     display: flex;
     color: var(--danger);

@@ -6,7 +6,6 @@ import { CONTROL_CODES, CONTROL_IDS, getButtonMap, setButtonBinding, getButtonFo
          physicalLabel, sectorLabel } from './bindings.js';
 import * as controller from './controller.js';
 import { createExternalInput } from './external-input.js';
-import { createUbitFace } from './ubitface.js';
 import { initShell } from './shell.js';
 import * as layouteditor from './layouteditor.js';
 import { LAYOUT_OPTIONS } from './layouts.js';
@@ -67,17 +66,24 @@ window.gamepad = gamepad;
 let ubit = new uBitBLE();
 window.ubit = ubit;
 
-/* micro:bit face (W4) + statusline states (W5) */
-const face = createUbitFace(document);
-const statusFaceEl = document.getElementById("status-face");
-if (statusFaceEl) {
-    while (statusFaceEl.firstChild) { statusFaceEl.removeChild(statusFaceEl.firstChild); }
-    statusFaceEl.replaceWith(face.el);
-    face.el.id = "status-face";
+/* Status dot (PLAN §5.3): one colour-coded circle replaces the status-line
+ * 5x5 dot-matrix face, driven from the same three call sites. */
+const STATUS_LABELS = {
+    connected: "Connected",
+    disconnected: "Not connected",
+    unavailable: "No Bluetooth",
+    unknown: "Not connected",
+};
+function setStatus(state) {
+    const dot = document.getElementById("status-dot");
+    if (dot) { dot.setAttribute("data-state", state); }
+    const label = document.getElementById("status-label");
+    if (label) { label.textContent = STATUS_LABELS[state] || STATUS_LABELS.unknown; }
 }
+setStatus(navigator.bluetooth ? "unknown" : "unavailable");
 
 /* Onboarding + theme + helper card (W1/W7) */
-initShell({ document, face });
+initShell({ document });
 
 /* Multi-Robot Mode (PLAN 2.2.0): an explicit toggle in Settings.
  * OFF (default) = today's v2.1.5 app, this whole code path untouched.
@@ -238,7 +244,6 @@ const wireHeld = new Set();
 function sendControlEvent(controlId, action) {
     const code = CONTROL_CODES[controlId];
     if (!code) { return; }
-    if (action === "touchstart") { face.pulse(); } // decorative event feedback (W4)
     if (ubit.isConnected()) {
         ubit.sendEvent(MESEvents.MES_DPAD_CONTROLLER_ID,
             action === "touchstart" ? code.down : code.up);
@@ -322,10 +327,10 @@ addEventListener("gamepaddisconnected", () => {
     gamepad.clearExternalState();
 });
 
-/* Setup handlers for ubit (bluetooth) events + face/helper states (W4/W5/W7) */
+/* Setup handlers for ubit (bluetooth) events + status dot (W5/W7) */
 ubit.onConnect(() => {
     document.body.classList.add("connected");
-    face.showState("connected");
+    setStatus("connected");
     /* replay the UPs the dead connection never delivered */
     for (const controlId of wireHeld) {
         const code = CONTROL_CODES[controlId];
@@ -349,7 +354,7 @@ ubit.onConnect(() => {
 
 ubit.onDisconnect(() => {
     document.body.classList.remove("connected");
-    face.showState("disconnected");
+    setStatus("disconnected");
 });
 
 
