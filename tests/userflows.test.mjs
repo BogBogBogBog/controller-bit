@@ -299,20 +299,21 @@ test("UF16: direction chips toggle and persist (state via storage, fresh element
     document.getElementById("btn_hide_settings").click();
 });
 
-test("UF17: connection flow - fake ubit fires face + status states", async () => {
+test("UF17: connection flow - fake ubit fires status dot + connected states", async () => {
     const ubit = window.ubit;
     // simulate connect callback (searchDevice needs BLE, so fire handlers)
     ubit.isConnected = () => true;
     for (const cb of ubit.onConnectCallback) { cb(); }
     assert.ok(document.body.classList.contains("connected"), "connected class missing");
-    const dots = document.querySelectorAll("#status-face .ubit-dot");
-    assert.equal(dots.length, 25, "face dots missing");
-    const onCount = [...dots].filter(d => d.classList.contains("on")).length;
-    assert.equal(onCount, 4, `connected pattern should light 4 dots, got ${onCount}`);
+    // the status line shows a dot now, not the 5x5 face (PLAN §5.3)
+    const dot = document.getElementById("status-dot");
+    assert.ok(dot, "status dot missing");
+    assert.equal(dot.dataset.state, "connected", "status dot did not turn connected");
     // disconnect
     ubit.isConnected = () => false;
     for (const cb of ubit.onDisconnectCallback) { cb(); }
     assert.ok(!document.body.classList.contains("connected"), "connected class stuck");
+    assert.equal(dot.dataset.state, "disconnected", "status dot did not turn disconnected");
 });
 
 test("UF18: rapid tap ordering - FIFO queue guaranteed at source + send path safe", () => {
