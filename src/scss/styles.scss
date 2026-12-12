@@ -1,8 +1,21 @@
 @import '@fortawesome/fontawesome-free/css/all.css';
 
-/* controller-bit theme tokens (PLAN 12.2/12.4, W1).
- * Graphite ramp; blue accent; light+dark via data-theme, auto via media. */
-:root, [data-theme="dark"] {
+/* controller-bit theme tokens (PLAN 12.2/12.4, W1; v2.6.0 mono family).
+ *
+ * Two independent axes:
+ *   data-theme="dark" | "light"                  mode
+ *   data-palette="mono" | "strict" | "graphite"  palette
+ *
+ * An absent palette resolves to mono: that is the v2.6.0 default. Graphite
+ * keeps the original ramp and stays selectable.
+ *
+ * Graphite — the original ramp, now scoped to its palette.
+ * NOTE: :root must not carry graphite values. Strict resolves its base from
+ * the same element, and `:root { --bg-base: <graphite> }` would give Strict a
+ * graphite background. Works only because the mono blocks below are later in
+ * the file and win at equal specificity for mono-light/mono-dark.
+ * */
+[data-theme="dark"][data-palette="graphite"] {
     --bg-base: #16181d;
     --bg-z1: #1f2229;
     --bg-z2: #272b34;
@@ -20,7 +33,7 @@
     --press-fill: rgba(255, 255, 255, 0.14);
     --idle-fill: rgba(255, 255, 255, 0.07);
 }
-[data-theme="light"] {
+[data-theme="light"][data-palette="graphite"] {
     --bg-base: #eef0f4;
     --bg-z1: #ffffff;
     --bg-z2: #f5f6f9;
@@ -37,6 +50,83 @@
     --warning: #d97706;
     --press-fill: rgba(28, 33, 41, 0.18);
     --idle-fill: rgba(28, 33, 41, 0.08);
+}
+
+/* MONO is the default: applies whenever the palette is absent or "mono".
+ * Strict is included here so it inherits a mono base, then the strict block
+ * below overrides only what makes it strict. Contrast measured against the
+ * tests' own ratio formula: fg-base/bg-z2 5.34:1, fg-z2/bg-base 21:1. */
+[data-theme="dark"]:not([data-palette="graphite"]) {
+    --bg-base: #000000;
+    --bg-z1: #0a0a0a;
+    --bg-z2: #141414;
+    --bg-glass: rgba(10, 10, 10, 0.78);
+    --fg-base: #8a8a8a;
+    --fg-z1: #b8b8b8;
+    --fg-z2: #ffffff;
+    --hairline: rgba(255, 255, 255, 0.12);
+    --accent: #ffffff;              /* accent IS the foreground */
+    --accent-ink: #000000;
+    --danger: #f87171;              /* stays chromatic: the status dot needs it */
+    --info: #8a8a8a;
+    --success: #4ade80;             /* stays chromatic: same reason */
+    --warning: #b8b8b8;
+    --press-fill: rgba(255, 255, 255, 0.22);
+    --idle-fill: rgba(255, 255, 255, 0.06);
+}
+[data-theme="light"]:not([data-palette="graphite"]) {
+    --bg-base: #ffffff;
+    --bg-z1: #fafafa;
+    --bg-z2: #f2f2f2;
+    --bg-glass: rgba(255, 255, 255, 0.82);
+    --fg-base: #6b6b6b;
+    --fg-z1: #404040;
+    --fg-z2: #000000;
+    --hairline: rgba(0, 0, 0, 0.14);
+    --accent: #000000;
+    --accent-ink: #ffffff;
+    --danger: #dc2626;
+    --info: #6b6b6b;
+    --success: #16a34a;
+    --warning: #6b6b6b;
+    --press-fill: rgba(0, 0, 0, 0.18);
+    --idle-fill: rgba(0, 0, 0, 0.07);
+}
+
+/* Fallback for a document with no data-theme at all (bare :root). Deliberately
+ * placed AFTER the palette blocks so it never beats a real mode selector. */
+:root:not([data-theme]) {
+    --bg-base: #000000;
+    --bg-z1: #0a0a0a;
+    --bg-z2: #141414;
+    --fg-base: #8a8a8a;
+    --fg-z1: #b8b8b8;
+    --fg-z2: #ffffff;
+    --accent: #ffffff;
+    --accent-ink: #000000;
+    --hairline: rgba(255, 255, 255, 0.12);
+    --danger: #f87171;
+    --info: #8a8a8a;
+    --success: #4ade80;
+    --warning: #b8b8b8;
+    --press-fill: rgba(255, 255, 255, 0.22);
+    --idle-fill: rgba(255, 255, 255, 0.06);
+}
+
+/* MONO STRICT — luminance only. Overrides whichever mono block is in effect.
+ * --accent must be SET (not omitted): 20 component rules reference it, so an
+ * undefined value would render them invisible. */
+/* Specificity note: this must match the mono blocks' (0,2,0) or it loses to
+ * them however late it appears. Both attributes are repeated for that reason. */
+[data-theme="dark"][data-palette="strict"],
+[data-theme="light"][data-palette="strict"] {
+    --accent: var(--fg-z2);
+    --accent-ink: var(--bg-base);
+    --hairline: rgba(128, 128, 128, 0.28);
+    --press-fill: var(--fg-z2);
+    --idle-fill: transparent;
+    --info: var(--fg-base);
+    --warning: var(--fg-base);
 }
 
 /* Motion tokens (W10): one curve, named transitions only. */

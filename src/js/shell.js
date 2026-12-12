@@ -48,6 +48,25 @@ export function setThemeMode(mode) {
     try { localStorage.setItem(THEME_KEY, mode); } catch (e) { /* ignore */ }
 }
 
+const PALETTE_KEY = "themePalette";
+export const PALETTES = ["mono", "strict", "graphite"];
+
+/**
+ * The colour palette, independent of the light/dark mode.
+ * Anything unrecognised, including corrupt storage, normalises to "mono" —
+ * mono is the v2.6.0 default (same policy as getThemeMode above).
+ */
+export function getPalette() {
+    try {
+        const v = localStorage.getItem(PALETTE_KEY);
+        return PALETTES.includes(v) ? v : "mono";
+    } catch (e) { return "mono"; }
+}
+
+export function setPalette(palette) {
+    try { localStorage.setItem(PALETTE_KEY, palette); } catch (e) { /* ignore */ }
+}
+
 /**
  * Wire onboarding + theme + helper card to the DOM. Idempotent.
  * deps: {document, showConnect(), face} — face is the ubit-face instance.
@@ -59,6 +78,7 @@ export function initShell(deps) {
     const media = matchMedia("(prefers-color-scheme: dark)");
     const applyTheme = () => {
         document.documentElement.setAttribute("data-theme", effectiveTheme(getThemeMode(), media.matches));
+        document.documentElement.setAttribute("data-palette", getPalette());
         /* the canvas caches its colour palette for performance (measured:
          * getComputedStyle per element per frame was a jank source) */
         document.dispatchEvent(new CustomEvent("controller-bit:theme"));
@@ -78,6 +98,19 @@ export function initShell(deps) {
             applyTheme();
             for (const c of document.querySelectorAll(".theme-chip")) {
                 c.classList.toggle("on", c.dataset.mode === chip.dataset.mode);
+            }
+        });
+    }
+
+    /* palette chips: a separate axis from the mode chips above */
+    const activePalette = getPalette();
+    for (const chip of document.querySelectorAll(".palette-chip")) {
+        chip.classList.toggle("on", chip.dataset.palette === activePalette);
+        chip.addEventListener("click", () => {
+            setPalette(chip.dataset.palette);
+            applyTheme();
+            for (const c of document.querySelectorAll(".palette-chip")) {
+                c.classList.toggle("on", c.dataset.palette === chip.dataset.palette);
             }
         });
     }

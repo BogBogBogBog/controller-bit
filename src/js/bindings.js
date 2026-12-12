@@ -18,6 +18,13 @@
  */
 
 /* Matches uBit.js MESEvents exactly - keep in sync. */
+/* Protocol letter -> display alias, matching layouts.js by position:
+ * A/1 up, B/2 down, C/3 left, D/4 right. Display only. */
+export const ALIAS_BY_CONTROL = {
+    "A": "Up", "B": "Down", "C": "Left", "D": "Right",
+    "1": "C", "2": "D", "3": "E", "4": "F",
+};
+
 export const CONTROL_CODES = {
     "A": { down: 1, up: 2 },
     "B": { down: 3, up: 4 },
@@ -238,9 +245,12 @@ export function physicalLabel(physicalIdx) {
     return names[physicalIdx] || `Button ${physicalIdx}`;
 }
 
-/** Human label for a micro:bit button row, e.g. "micro:bit A". */
+/** Human label for a micro:bit button row, e.g. "Up (A)".
+ *  Alias leads because that is what the stage shows; the protocol letter stays
+ *  in parentheses so the row still maps to the firmware event name. */
 export function controlLabel(controlId) {
-    return `micro:bit ${controlId}`;
+    const alias = ALIAS_BY_CONTROL[controlId];
+    return alias ? `${alias} (${controlId})` : `micro:bit ${controlId}`;
 }
 
 /** Human label for a stick sector, e.g. "Stick up-left". */

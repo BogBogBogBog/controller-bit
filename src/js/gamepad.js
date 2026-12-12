@@ -195,6 +195,7 @@ function canvasPalette(ctx) {
 class Element {
     gamepad;
     id;
+    alias;
     x;
     y;
     alignX;
@@ -209,12 +210,14 @@ class Element {
     constructor(opts, gamepad) {
         let _opts = Object.assign({
             id: null,
+            alias: null,
             x: 0,
             y: 0,
             alignX: null,
             alignY: null
         }, opts);
         this.id = _opts.id;
+        this.alias = _opts.alias;
         this.x = _opts.x;
         this.y = _opts.y;
         this.alignX = _opts.alignX;
@@ -363,12 +366,25 @@ export class GamepadButton extends TouchElement {
         ctx.strokeStyle = press ? p.active : p.idleStroke;
         ctx.stroke(this.path);
 
-        /* Label rides the press (same scale as the button face) */
-        ctx.font = `500 ${Math.max(14, Math.floor(r * 0.9))}px 'Kufam', monospace`;
+        /* Label rides the press (same scale as the button face).
+         * The alias is what the user reads; the protocol letter stays visible
+         * beneath it in small type, so the screen still maps to the micro:bit.
+         * Both are display only - the byte sent is unchanged (PLAN 5.2). */
+        const alias = this.alias || this.id;
+        const faceSize = Math.max(14, Math.floor(r * 0.9));
+        const showLetter = this.alias && this.gamepad.showProtocolLetter;
+        ctx.font = `500 ${faceSize}px 'Kufam', monospace`;
         ctx.textBaseline = "middle";
         ctx.textAlign = "center";
         ctx.fillStyle = p.label;
-        ctx.fillText(this.id, this.getX(ctx), this.getY(ctx));
+        /* nudge the alias up only when the letter shares the face */
+        ctx.fillText(alias, this.getX(ctx), this.getY(ctx) - (showLetter ? r * 0.16 : 0));
+
+        if (showLetter) {
+            ctx.font = `400 ${Math.max(9, Math.floor(r * 0.42))}px 'Kufam', monospace`;
+            ctx.fillStyle = p.alt;
+            ctx.fillText(this.id, this.getX(ctx), this.getY(ctx) + r * 0.42);
+        }
 
         if ((this.altText !== null) && (this.gamepad.showAltText)) {
             ctx.beginPath();
@@ -570,6 +586,9 @@ export class Gamepad {
 
     showDebug = false;
     showAltText = true;
+    /* The micro:bit protocol letter stays visible under the alias by default
+     * (PLAN Q6): the screen means something without breaking the MakeCode map. */
+    showProtocolLetter = true;
     enableVibration = true;
 
     /* Multi-robot (PLAN §4.4): interactive=false makes this a display-only

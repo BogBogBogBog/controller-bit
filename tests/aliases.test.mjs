@@ -1,0 +1,78 @@
+/*
+ * Control aliases (v2.6.0).
+ *
+ * Every on-screen button shows a name a person can read ("Up", "C") while the
+ * micro:bit still receives the original MES_DPAD protocol letter. The alias is
+ * a DISPLAY layer only - if the bytes change, this release has broken the
+ * firmware contract, so the byte assertions below are the point of this file.
+ *
+ * Aliases are position-locked against layouts.js coordinates, not against the
+ * protocol letter: A/1 sit up, B/2 down, C/3 left, D/4 right, so the left
+ * cluster reads Up/Down/Left/Right and the right cluster is C/D/E/F.
+ */
+import "./helpers/dom-stub.mjs";
+import { register } from "node:module";
+import { pathToFileURL } from "node:url";
+register(pathToFileURL("./tests/helpers/resolve-shim.mjs"));
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { boot, makePad, names, wait } from "./helpers/harness.mjs";
+import { LAYOUTS } from "../src/js/layouts.js";
+import { controlLabel, ALIAS_BY_CONTROL } from "../src/js/bindings.js";
+
+const EXPECTED = {
+    A: "Up", B: "Down", C: "Left", D: "Right",
+    "1": "C", "2": "D", "3": "E", "4": "F",
+};
+
+test("ALIAS: every button in every layout carries the position-locked alias", () => {
+    for (const [layoutId, elements] of Object.entries(LAYOUTS)) {
+        for (const el of elements) {
+            if (el.kind !== "button") { continue; }
+            assert.equal(el.alias, EXPECTED[el.id],
+                `layout ${layoutId}: button ${el.id} has alias ${el.alias}, expected ${EXPECTED[el.id]}`);
+        }
+    }
+});
+
+test("ALIAS: the stage draws the alias, and the protocol letter is still on the button", async () => {
+    const { window } = await boot({ pads: [makePad()] });
+    const gp = window.gamepad;
+    const el = gp.registeredElements.find((e) => e.id === "A");
+    assert.ok(el, "layout 1 should have an A button");
+    assert.equal(el.alias, "Up", "the A button must carry its alias");
+    assert.equal(gp.showProtocolLetter, true,
+        "the protocol letter must stay visible (Q6), not be hidden by the alias");
+});
+
+test("ALIAS: controlLabel reads 'Up (A)' so settings rows still map to firmware", () => {
+    assert.equal(controlLabel("A"), "Up (A)");
+    assert.equal(controlLabel("3"), "E (3)");
+    for (const [id, alias] of Object.entries(ALIAS_BY_CONTROL)) {
+        assert.equal(controlLabel(id), `${alias} (${id})`);
+    }
+});
+
+test("ALIAS: the alias does NOT change the bytes sent to the micro:bit", async () => {
+    /* the whole point: pressing the control aliased "Up" must still send A↓/. */
+    const pad = makePad();
+    const { window, ble } = await boot({ pads: [pad] });
+    const ubit = window.ubit;
+
+    await ubit.searchDevice();
+    await wait(150);
+
+    pad.buttons[0].pressed = true;      /* physical pad button 0 -> protocol A */
+    pad.buttons[0].value = 1;
+    await wait(250);
+    pad.buttons[0].pressed = false;
+    pad.buttons[0].value = 0;
+    await wait(250);
+
+    const wire = names(ble.written);
+    process.stdout.write(`\n[ALIAS] wire=${JSON.stringify(wire)}\n`);
+    assert.ok(wire.includes("A↓"), `expected A-down on the wire, got ${JSON.stringify(wire)}`);
+    assert.ok(wire.includes("A↑"), `expected A-up on the wire, got ${JSON.stringify(wire)}`);
+});
+
+setTimeout(() => process.exit(0), 60000);

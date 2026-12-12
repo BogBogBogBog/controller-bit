@@ -137,10 +137,15 @@ test("UI: theme tokens meet WCAG AA in both light and dark", () => {
         return (hi + 0.05) / (lo + 0.05);
     };
 
-    const dark = block(':root, [data-theme="dark"]');
-    const light = block('[data-theme="light"]');
+    const dark = block('[data-theme="dark"][data-palette="graphite"]');
+    const light = block('[data-theme="light"][data-palette="graphite"]');
+    const monoDark = block('[data-theme="dark"]:not([data-palette="graphite"])');
+    const monoLight = block('[data-theme="light"]:not([data-palette="graphite"])');
     const fails = [];
-    for (const [name, t] of [["dark", dark], ["light", light]]) {
+    for (const [name, t] of [
+        ["dark/graphite", dark], ["light/graphite", light],
+        ["dark/mono", monoDark], ["light/mono", monoLight],
+    ]) {
         for (const fg of ["--fg-z2", "--fg-z1", "--fg-base"]) {
             for (const bg of ["--bg-base", "--bg-z1", "--bg-z2"]) {
                 if (!t[fg] || !t[bg]) { continue; }
