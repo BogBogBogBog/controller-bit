@@ -7,6 +7,7 @@ import { CONTROL_CODES, CONTROL_IDS, getButtonMap, setButtonBinding, getButtonFo
 import * as controller from './controller.js';
 import { createExternalInput } from './external-input.js';
 import { initShell } from './shell.js';
+import { initSettingsNav } from './settings-nav.js';
 import * as layouteditor from './layouteditor.js';
 import { LAYOUT_OPTIONS } from './layouts.js';
 import { isMultiRobotMode, setMultiRobotMode, initMultiRobot, teardownMultiRobot } from './multi-robot.js';
@@ -84,6 +85,7 @@ setStatus(navigator.bluetooth ? "unknown" : "unavailable");
 
 /* Onboarding + theme + helper card (W1/W7) */
 initShell({ document });
+initSettingsNav(document);
 
 /* Multi-Robot Mode (PLAN 2.2.0): an explicit toggle in Settings.
  * OFF (default) = today's v2.1.5 app, this whole code path untouched.

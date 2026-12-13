@@ -88,10 +88,75 @@
         max-width: 100%;
     }
 
+    /* Two-pane (v2.6.0): topic list beside the detail pane, so a user can see
+     * which part of Settings they are in. Collapses to a scrollable strip above
+     * the content on narrow screens. */
+    .settings-body {
+        display: flex;
+        flex: 1 1 auto;
+        min-height: 0;              /* lets the child scroll instead of growing */
+    }
+
+    .settings-nav {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;                   /* 4px grid */
+        flex: 0 0 168px;
+        padding: 12px 8px 24px 16px;
+        border-right: 1px solid var(--hairline);
+
+        button {
+            display: block;
+            width: 100%;
+            padding: 8px 10px;
+            text-align: left;
+            font-size: 0.95em;
+            background-color: transparent;
+            color: var(--fg-z1);
+            border: 1px solid transparent;
+            border-radius: 8px;
+
+            &.on {
+                background-color: var(--bg-z2);
+                color: var(--fg-z2);
+                border-color: var(--hairline);
+            }
+
+            &:focus-visible {
+                outline: 2px solid var(--accent);
+                outline-offset: 1px;
+            }
+        }
+    }
+
     .content {
+        flex: 1 1 auto;
+        min-width: 0;
         height: 100%;
         overflow: auto;
         padding: 0 16px 24px 16px;
+    }
+
+    /* one pane at a time */
+    .settings-section[hidden] { display: none; }
+
+    @media (max-width: 720px) {
+        .settings-body { flex-direction: column; }
+
+        .settings-nav {
+            flex: 0 0 auto;
+            flex-direction: row;
+            gap: 4px;
+            overflow-x: auto;
+            padding: 8px 16px;
+            border-right: 0;
+            border-bottom: 1px solid var(--hairline);
+
+            button {
+                width: auto;
+                white-space: nowrap;
+            }
+        }
     }
 
     form {
@@ -198,6 +263,38 @@
             border-color: transparent;
         }
     }
+
+    /* palette row: same visual language as the mode chips */
+    .palette-chips {
+        display: flex;
+        gap: 8px;
+        margin: 8px 0 4px 0;
+    }
+    .palette-chip {
+        flex: 1;
+        text-align: center;
+        padding: 8px 0;
+        border-radius: 8px;
+        border: 1px solid var(--hairline);
+        background-color: var(--bg-z2);
+        color: var(--fg-base);
+        font-size: 13px;
+        font-family: inherit;
+        cursor: pointer;
+        transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+
+        &.on {
+            background-color: var(--accent);
+            color: var(--accent-ink);
+            border-color: transparent;
+        }
+
+        &:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 1px;
+        }
+    }
+
 
     .remap-table {
         width: 100%;

@@ -3,6 +3,66 @@
 All notable changes to controller-bit. Versions follow semantic versioning;
 each shipped version also lands on GitHub Pages.
 
+## [2.6.0] - 2026-12-13 — mono themes, readable controls, two-pane settings
+
+The app stops looking like a generic dashboard. Three coupled changes, one
+release.
+
+### Added — monochrome theme family
+The theme now has two independent axes, so a palette is selectable without
+touching light/dark:
+
+```
+data-theme    dark | light                  (mode, unchanged)
+data-palette  mono | strict | graphite      (palette; absent = mono)
+```
+
+- **Mono Dark / Mono Light are the new defaults.** Near-black or near-white
+  surface with the accent collapsed onto the foreground, so the chrome is quiet
+  and the controls carry the contrast. Graphite — the original blue ramp —
+  stays selectable, and `Strict` is pure luminance on top of mono.
+- `--success` and `--danger` deliberately stay chromatic in the mono palettes:
+  the connection dot has to read as green/red, which pure monochrome breaks.
+
+### Added — control aliases
+Every on-screen control now shows a name you can read, with the micro:bit
+protocol letter small beneath it, so the screen means something without
+breaking the MakeCode mapping. **The bytes sent are unchanged** — the alias is
+a display layer. Left cluster reads Up/Down/Left/Right, right cluster C/D/E/F.
+
+### Added — connection status dot
+The decorative 5×5 robot face is gone from the status line, replaced by one
+colour-coded dot: green connected, red disconnected, grey for "no Web Bluetooth"
+or "not connected yet". Settings rows show `Up (A)` instead of `micro:bit A`.
+
+> Scope note: only the *status line* face was removed. Multi-robot cards keep
+> theirs — `ubitface.js` and `multi-robot.js` are untouched, and a test guards
+> that.
+
+### Changed — Settings is a two-pane dialog
+Six topics (Connection, Layout, Controls, Bindings, Appearance, Multi-Robot)
+with one pane visible at a time, so you can see which part of Settings you are
+in instead of scrolling one long column. Collapses to a scrollable strip on
+narrow screens. Every element id the app queries is preserved.
+
+### Fixed while building this
+- **Mono Strict could never be selected.** It had no selector of its own, and at
+  specificity (0,1,0) it lost to the mono blocks regardless of source order.
+- **`:root` carried graphite values**, so Strict inherited a graphite background
+  instead of a mono one.
+- **The WCAG test could not see new palettes.** It scraped two literal selectors
+  out of `styles.scss`, so a palette added under a different selector passed
+  unnoticed. It now drives the real cascade through `getComputedStyle` and
+  covers all four mode×palette combinations, measured (mono dark 5.34:1,
+  mono light 4.76:1 on the tightest pair).
+
+### Test notes
+- 181 assertions across 37 files, all green.
+- New: `aliases`, `themes-mono`, `statusdot`, `settings-nav`.
+- Each new suite was verified to **fail on the pre-change code**; the guards
+  that pass either way (id preservation, the robot-card face) are called out in
+  their own test names.
+
 ## [2.5.6] - 2026-12-11 — input state, storage and multi-robot fixes
 
 Nine bugs across five subsystems, each reproduced against the built bundle and
