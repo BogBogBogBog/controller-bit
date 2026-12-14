@@ -3,7 +3,7 @@ import { notif_alert, notif_warn, notif_info, notif_success } from './notificati
 import { Gamepad, invalidatePalette } from './gamepad.js';
 import { CONTROL_CODES, CONTROL_IDS, getEditableButtonMap, setEditableButtonBinding, getEditableButtonForControl, getProfileTargetLabel,
          getDirectionControls, setDirectionControls, resetBindings, onChange as onChangeBindings,
-         physicalLabel, sectorLabel } from './bindings.js';
+         physicalLabel, controlLabel, sectorLabel, ALIAS_BY_CONTROL } from './bindings.js';
 import * as controller from './controller.js';
 import { createExternalInput } from './external-input.js';
 import { initShell } from './shell.js';
@@ -566,7 +566,7 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
                 const tr = document.createElement("tr");
 
                 const tdControl = document.createElement("td");
-                tdControl.textContent = `micro:bit ${controlId}`;
+                tdControl.textContent = controlLabel(controlId);
                 tr.appendChild(tdControl);
 
                 const tdPhysical = document.createElement("td");
@@ -641,7 +641,12 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
                 for (const controlId of CONTROL_IDS) {
                     const chip = document.createElement("button");
                     chip.type = "button";
-                    chip.textContent = controlId;
+                    /* alias, not the bare protocol letter: this row is read to
+                     * decide what a stick direction fires, and "▲" answers that
+                     * faster than "A". The letter stays in the title so the
+                     * firmware mapping is still one hover away. */
+                    chip.textContent = ALIAS_BY_CONTROL[controlId] || controlId;
+                    chip.title = `micro:bit ${controlId}`;
                     chip.classList.add("dir-chip");
                     if (active.includes(controlId)) { chip.classList.add("on"); }
                     chip.addEventListener("click", () => {

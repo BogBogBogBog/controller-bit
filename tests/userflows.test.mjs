@@ -284,18 +284,28 @@ test("UF16: direction chips toggle and persist (state via storage, fresh element
     const firstRow = dirTable.querySelector("tr");
     let chips = firstRow.querySelectorAll(".dir-chip");
     assert.equal(chips.length, 8, "8 direction chips expected per row");
-    const chip = chips[0];
-    const wasOn = chip.classList.contains("on");
-    chip.click();
+
+    /* Pick a chip that starts OFF and toggle it ON.
+     *
+     * This used to click chips[0] and pass by accident: chips[0] was "1"
+     * because Object.keys() ordered integer-like keys first, and "1" happened
+     * not to be bound. With CONTROL_IDS now explicit, chips[0] is "▲" (control
+     * A) which IS the row's only binding - and the app correctly refuses to
+     * unbind the last control of a sector. The premise, not the app, was wrong. */
+    chips = firstRow.querySelectorAll(".dir-chip");
+    const offIndex = [...chips].findIndex((c) => !c.classList.contains("on"));
+    assert.ok(offIndex >= 0, "expected at least one unbound chip in the first row");
+    const wasOn = chips[offIndex].classList.contains("on");
+    chips[offIndex].click();
+
     /* the table re-renders on change - re-query the FRESH chip (the old one
      * is detached; asserting on it is a stale-element trap) */
     chips = dirTable.querySelectorAll("tr")[0].querySelectorAll(".dir-chip");
-    assert.notEqual(chips[0].classList.contains("on"), wasOn, "chip did not toggle");
+    assert.notEqual(chips[offIndex].classList.contains("on"), wasOn, "chip did not toggle");
     // storage holds the change (jsdom side - the app's storage)
     const saved = JSON.parse(window.localStorage.getItem("controllerBindingsV2"));
-    const sector = firstRow.querySelector("td").textContent; // e.g. "Stick up"
     assert.ok(saved.directions, "directions not persisted");
-    chips[0].click(); // restore via fresh element
+    chips[offIndex].click(); // restore via fresh element
     document.getElementById("btn_hide_settings").click();
 });
 

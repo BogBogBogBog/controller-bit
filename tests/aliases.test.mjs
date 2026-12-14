@@ -18,7 +18,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { boot, makePad, names, wait } from "./helpers/harness.mjs";
 import { LAYOUTS } from "../src/js/layouts.js";
-import { controlLabel, ALIAS_BY_CONTROL } from "../src/js/bindings.js";
+import { controlLabel, ALIAS_BY_CONTROL, CONTROL_IDS } from "../src/js/bindings.js";
 
 /* v2.6.2: the four direction aliases became arrow glyphs (user request).
  * The right cluster keeps its C/D/E/F aliases. */
@@ -47,8 +47,10 @@ test("ALIAS: the stage draws the alias, and the protocol letter is still on the 
         "the protocol letter must stay visible (Q6), not be hidden by the alias");
 });
 
-test("ALIAS: controlLabel reads 'Up (A)' so settings rows still map to firmware", () => {
-    assert.equal(controlLabel("A"), "Up (A)");
+test("ALIAS: controlLabel reads '<glyph> (X)' so settings rows still map to firmware", () => {
+    /* v2.6.2: the label leads with the same glyph the stage draws, so a row and
+     * a button name the same thing. The protocol letter stays in parentheses. */
+    assert.equal(controlLabel("A"), "\u25B2 (A)");
     assert.equal(controlLabel("3"), "E (3)");
     for (const [id, alias] of Object.entries(ALIAS_BY_CONTROL)) {
         assert.equal(controlLabel(id), `${alias} (${id})`);
@@ -75,6 +77,22 @@ test("ALIAS: the alias does NOT change the bytes sent to the micro:bit", async (
     process.stdout.write(`\n[ALIAS] wire=${JSON.stringify(wire)}\n`);
     assert.ok(wire.includes("A↓"), `expected A-down on the wire, got ${JSON.stringify(wire)}`);
     assert.ok(wire.includes("A↑"), `expected A-up on the wire, got ${JSON.stringify(wire)}`);
+});
+
+
+test("ALIAS: control ids are ordered d-pad first, then the number pad", () => {
+    /* The settings table listed "micro:bit 1,2,3,4" BEFORE "A,B,C,D" because
+     * Object.keys() puts integer-like keys first regardless of declaration
+     * order - a JS spec rule, not a sorting bug in our code. CONTROL_IDS is now
+     * explicit; this pins it. */
+    assert.deepEqual(CONTROL_IDS, ["A", "B", "C", "D", "1", "2", "3", "4"],
+        `CONTROL_IDS must follow the pad layout, got ${JSON.stringify(CONTROL_IDS)}`);
+});
+
+test("ALIAS: every control id has a display alias", () => {
+    for (const id of CONTROL_IDS) {
+        assert.ok(ALIAS_BY_CONTROL[id], `no alias for control ${id}`);
+    }
 });
 
 setTimeout(() => process.exit(0), 60000);

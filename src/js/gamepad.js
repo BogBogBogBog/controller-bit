@@ -229,7 +229,7 @@ class Element {
     /* Used for initializing the element onto the stage */
     init() {}
 
-    /* Get the x-axis scaling factor (currently unused, only the y scaling factor is in use) */
+    /* Get the x-axis scaling factor */
     getScaleX(ctx) {
         return ctx.canvas.width / 100;
     }
@@ -239,9 +239,23 @@ class Element {
         return ctx.canvas.height / 100;
     }
 
+    /*
+     * The control scale. Buttons are sized and horizontally placed from ONE
+     * factor, so it has to be the smaller of the two axes: using height alone
+     * (the original behaviour) made every control 20% of the canvas HEIGHT and
+     * pushed the left/right clusters past the edges on a tall phone - 170px
+     * circles on a 390px-wide screen, three of them across.
+     *
+     * min() keeps the layout intact on any aspect ratio: landscape is still
+     * driven by height, portrait is now constrained by width.
+     */
+    getScale(ctx) {
+        return Math.min(this.getScaleX(ctx), this.getScaleY(ctx));
+    }
+
     /* Get the canvas x position of this element, adjusted from the virtual canvas coordinates */
     getX(ctx) {
-        let x = this.x * this.getScaleY(ctx);
+        let x = this.x * this.getScale(ctx);
         if (this.alignX === "center") {
             x = (ctx.canvas.width / 2) + x;
         }
@@ -253,7 +267,7 @@ class Element {
 
     /* Get the canvas y position of this element, adjusted from the virtual canvas coordinates */
     getY(ctx) {
-        let y = this.y * this.getScaleY(ctx);
+        let y = this.y * this.getScale(ctx);
         if (this.alignY === "center") {
             y = (ctx.canvas.height / 2) + y;
         }
@@ -278,7 +292,7 @@ export class Square extends Element {
     draw(ctx) {
         this.path = new Path2D();
         const p = canvasPalette(ctx);
-        let w = this.getScaleY(ctx) * 20 * this.scale;
+        let w = this.getScale(ctx) * 20 * this.scale;
         this.path.rect(this.getX(ctx) - (w/2), this.getY(ctx) - (w/2), w, w);
         ctx.fillStyle = p.idle;
         ctx.fill(this.path);
@@ -349,7 +363,7 @@ export class GamepadButton extends TouchElement {
          * pressed state is instant and tracks the finger 1:1. The only
          * visual press feedback: smaller + brighter, applied immediately. */
         const press = this.isActive ? 1 : 0;
-        const r = this.getScaleY(ctx) * 10 * this.scale * (1 - 0.07 * press);
+        const r = this.getScale(ctx) * 10 * this.scale * (1 - 0.07 * press);
         if (this.shape === "round") {
             this.path.arc(this.getX(ctx), this.getY(ctx), r, 0, 4*Math.PI, true);
         } else if (this.shape === "square") {
@@ -390,7 +404,12 @@ export class GamepadButton extends TouchElement {
             ctx.fillText(this.id, this.getX(ctx), this.getY(ctx) + r * 0.42);
         }
 
-        if ((this.altText !== null) && (this.gamepad.showAltText)) {
+        /* The alt-text hint is a SECOND sub-label. When the protocol letter is
+         * already drawn under the alias, showing both stacks two glyphs in the
+         * same spot (C over 1, ▲ over A) and reads as a rendering bug. One
+         * sub-label at a time: the letter wins because it carries the firmware
+         * mapping. */
+        if ((this.altText !== null) && (this.gamepad.showAltText) && !showLetter) {
             ctx.beginPath();
             ctx.font = `400 ${Math.max(12, Math.floor(r * 0.45))}px 'Kufam', monospace`;
             ctx.textBaseline = "middle";
@@ -532,7 +551,7 @@ export class GamepadJoystick extends TouchElement {
         this.cX = this.getX(ctx);
         this.cY = this.getY(ctx);
         /* instant press state (no lerp - see GamepadButton.draw) */
-        this.cR = this.getScaleY(ctx) * 25 * this.scale * (this.isActive ? 0.95 : 1);
+        this.cR = this.getScale(ctx) * 25 * this.scale * (this.isActive ? 0.95 : 1);
 
         const p = canvasPalette(ctx);
         this.path = new Path2D();
@@ -548,7 +567,7 @@ export class GamepadJoystick extends TouchElement {
         ctx.stroke(this.path);
 
         ctx.beginPath();
-        ctx.arc(this.cX + this.mouseX, this.cY - this.mouseY, this.getScaleY(ctx) * 15 * this.scale, 0, 4*Math.PI, true);
+        ctx.arc(this.cX + this.mouseX, this.cY - this.mouseY, this.getScale(ctx) * 15 * this.scale, 0, 4*Math.PI, true);
         ctx.fillStyle = p.label;
         ctx.globalAlpha = 0.25;
         ctx.fill();

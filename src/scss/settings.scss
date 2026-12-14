@@ -12,7 +12,11 @@
     /* Must sit above the canvas (z-index 0, later in DOM) and the status
      * line (20) - without this the gamepad paints over the open dialog. */
     z-index: 50;
-    background-color: var(--bg-glass);
+    /* OPAQUE, deliberately. This was --bg-glass (72% alpha), so the live
+     * gamepad canvas showed through the dialog as a blurred grid of control
+     * shapes behind the text - visually noisy and hard to read. A settings
+     * modal is read, not seen through. */
+    background-color: var(--bg-z1);
     color: var(--fg-z2);
     top: 0;
     left: 0;
@@ -151,14 +155,25 @@
             flex: 0 0 auto;
             flex-direction: row;
             gap: var(--space-1);
+            /* six topics do not fit 390px: scroll, but make the scrolling
+             * obvious instead of silently hiding the last two tabs */
             overflow-x: auto;
+            scrollbar-width: none;              /* Firefox */
+            -webkit-overflow-scrolling: touch;
             padding: var(--space-2) 16px;
             border-right: 0;
             border-bottom: 1px solid var(--hairline);
+            /* fade the right edge so a cut-off tab reads as "scroll me" */
+            mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
+            -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
+
+            &::-webkit-scrollbar { display: none; }
 
             button {
                 width: auto;
                 white-space: nowrap;
+                flex: 0 0 auto;
+                padding: var(--space-2) var(--space-3);
             }
         }
     }
@@ -337,8 +352,13 @@
     }
 
     .dir-chip {
-        padding: var(--space-1) 10px;
-        margin: 0 4px 4px 0;
+        /* eight chips must fit one row at 390px: a fixed square-ish target
+         * instead of text-width padding, which wrapped "F"/"4" onto a second
+         * line and made the row read as two groups. */
+        min-width: 30px;
+        padding: var(--space-1) var(--space-1);
+        margin: 0 var(--space-1) var(--space-1) 0;
+        text-align: center;
 
         &.on {
             background-color: var(--accent);

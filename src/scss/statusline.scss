@@ -140,7 +140,12 @@
     position: absolute;
     left: 50%;
     transform: translateX(-50%);
-    bottom: 110px;
+    /* SITS AT THE TOP, deliberately. It used to float at bottom:110px, which
+     * covered the lower half of the control pad - the disconnect hint hid the
+     * very controls the user was about to use once connected. The top band is
+     * empty in every layout (the d-pad starts below centre), so the hint can
+     * sit there without taking a control away. */
+    top: 56px;
     width: min(420px, calc(100% - 32px));
     z-index: 15;
     border-radius: var(--radius-lg);
@@ -150,26 +155,31 @@
 
     /* heading vs its 13px body copy was a 1.23x step, just under the 1.25x
      * at which a size change reads as hierarchy rather than emphasis. */
-    h2 { font-size: var(--text-xl); margin: 0 0 6px 0; font-weight: 500; color: var(--fg-z2); }
-    p  { font-size: var(--text-sm); margin: 0 0 12px 0; color: var(--fg-base); }
+    h2 { font-size: var(--text-md); margin: 0 0 4px 0; font-weight: 500; color: var(--fg-z2); }
+    p  { font-size: var(--text-sm); margin: 0 0 10px 0; color: var(--fg-base); }
     button {
         background-color: var(--accent);
         color: var(--accent-ink);
         border: none;
         border-radius: var(--radius-md);
-        padding: var(--space-3) 20px;
+        padding: var(--space-2) var(--space-4);
         font-size: var(--text-sm);
         font-family: inherit;
         font-weight: 500;
     }
     .helper-dismiss {
         display: block;
-        margin: var(--space-3) auto 0 auto;
+        margin: var(--space-2) auto 0 auto;
         background: none;
         border: none;
         color: var(--fg-base);
         font-size: var(--text-sm);
-        padding: var(--space-1) 8px;
+        padding: var(--space-1) var(--space-2);
     }
 }
 body.disconnected-help:not(.connected) .helper-card { display: block; }
+
+/* The helper card carries its own CONNECT. The standalone button underneath it
+ * is the same action twice, overlapping - hide it while the card is up, and
+ * bring it back only when the card has been dismissed. */
+body.disconnected-help:not(.connected) #btn_connect { display: none; }

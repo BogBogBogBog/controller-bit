@@ -21,7 +21,7 @@
 /* Protocol letter -> display alias, matching layouts.js by position:
  * A/1 up, B/2 down, C/3 left, D/4 right. Display only. */
 export const ALIAS_BY_CONTROL = {
-    "A": "Up", "B": "Down", "C": "Left", "D": "Right",
+    "A": "▲", "B": "▼", "C": "◀", "D": "▶",
     "1": "C", "2": "D", "3": "E", "4": "F",
 };
 
@@ -36,7 +36,12 @@ export const CONTROL_CODES = {
     "4": { down: 15, up: 16 },
 };
 
-export const CONTROL_IDS = Object.keys(CONTROL_CODES);
+/* Explicit order, NOT Object.keys().
+ * JS puts integer-like keys first regardless of declaration order, so
+ * Object.keys(CONTROL_CODES) yields ["1","2","3","4","A","B","C","D"] and the
+ * settings table listed the number pad before the d-pad. The firmware and the
+ * physical pad both read A-D first, so the UI must too. */
+export const CONTROL_IDS = ["A", "B", "C", "D", "1", "2", "3", "4"];
 
 /* Default: physical button 0 (pad A/bottom) sends micro:bit A, and so on
  * across the standard mapping's face buttons; LB/RB/LT/RT send 1-4.
