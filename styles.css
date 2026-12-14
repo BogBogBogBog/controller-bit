@@ -4616,9 +4616,22 @@ readers do not read off random characters that represent icons */
   font-family: 'Font Awesome 5 Free';
   font-weight: 900; }
 
-/* controller-bit theme tokens (PLAN 12.2/12.4, W1).
- * Graphite ramp; blue accent; light+dark via data-theme, auto via media. */
-:root, [data-theme=dark] {
+/* controller-bit theme tokens (PLAN 12.2/12.4, W1; v2.6.0 mono family).
+ *
+ * Two independent axes:
+ *   data-theme="dark" | "light"                  mode
+ *   data-palette="mono" | "strict" | "graphite"  palette
+ *
+ * An absent palette resolves to mono: that is the v2.6.0 default. Graphite
+ * keeps the original ramp and stays selectable.
+ *
+ * Graphite — the original ramp, now scoped to its palette.
+ * NOTE: :root must not carry graphite values. Strict resolves its base from
+ * the same element, and `:root { --bg-base: <graphite> }` would give Strict a
+ * graphite background. Works only because the mono blocks below are later in
+ * the file and win at equal specificity for mono-light/mono-dark.
+ * */
+[data-theme=dark][data-palette=graphite] {
   --bg-base: #16181d;
   --bg-z1: #1f2229;
   --bg-z2: #272b34;
@@ -4637,7 +4650,7 @@ readers do not read off random characters that represent icons */
   --idle-fill: rgba(255, 255, 255, 0.07);
 }
 
-[data-theme=light] {
+[data-theme=light][data-palette=graphite] {
   --bg-base: #eef0f4;
   --bg-z1: #ffffff;
   --bg-z2: #f5f6f9;
@@ -4656,11 +4669,112 @@ readers do not read off random characters that represent icons */
   --idle-fill: rgba(28, 33, 41, 0.08);
 }
 
+/* MONO is the default: applies whenever the palette is absent or "mono".
+ * Strict is included here so it inherits a mono base, then the strict block
+ * below overrides only what makes it strict. Contrast measured against the
+ * tests' own ratio formula: fg-base/bg-z2 5.34:1, fg-z2/bg-base 21:1. */
+[data-theme=dark]:not([data-palette=graphite]) {
+  --bg-base: #000000;
+  --bg-z1: #0a0a0a;
+  --bg-z2: #141414;
+  --bg-glass: rgba(10, 10, 10, 0.78);
+  --fg-base: #8a8a8a;
+  --fg-z1: #b8b8b8;
+  --fg-z2: #ffffff;
+  --hairline: rgba(255, 255, 255, 0.12);
+  --accent: #ffffff; /* accent IS the foreground */
+  --accent-ink: #000000;
+  --danger: #f87171; /* stays chromatic: the status dot needs it */
+  --info: #8a8a8a;
+  --success: #4ade80; /* stays chromatic: same reason */
+  --warning: #b8b8b8;
+  --press-fill: rgba(255, 255, 255, 0.22);
+  --idle-fill: rgba(255, 255, 255, 0.06);
+}
+
+[data-theme=light]:not([data-palette=graphite]) {
+  --bg-base: #ffffff;
+  --bg-z1: #fafafa;
+  --bg-z2: #f2f2f2;
+  --bg-glass: rgba(255, 255, 255, 0.82);
+  --fg-base: #6b6b6b;
+  --fg-z1: #404040;
+  --fg-z2: #000000;
+  --hairline: rgba(0, 0, 0, 0.14);
+  --accent: #000000;
+  --accent-ink: #ffffff;
+  --danger: #dc2626;
+  --info: #6b6b6b;
+  --success: #16a34a;
+  --warning: #6b6b6b;
+  --press-fill: rgba(0, 0, 0, 0.18);
+  --idle-fill: rgba(0, 0, 0, 0.07);
+}
+
+/* Fallback for a document with no data-theme at all (bare :root). Deliberately
+ * placed AFTER the palette blocks so it never beats a real mode selector. */
+:root:not([data-theme]) {
+  --bg-base: #000000;
+  --bg-z1: #0a0a0a;
+  --bg-z2: #141414;
+  --fg-base: #8a8a8a;
+  --fg-z1: #b8b8b8;
+  --fg-z2: #ffffff;
+  --accent: #ffffff;
+  --accent-ink: #000000;
+  --hairline: rgba(255, 255, 255, 0.12);
+  --danger: #f87171;
+  --info: #8a8a8a;
+  --success: #4ade80;
+  --warning: #b8b8b8;
+  --press-fill: rgba(255, 255, 255, 0.22);
+  --idle-fill: rgba(255, 255, 255, 0.06);
+}
+
+/* MONO STRICT — luminance only. Overrides whichever mono block is in effect.
+ * --accent must be SET (not omitted): 20 component rules reference it, so an
+ * undefined value would render them invisible. */
+/* Specificity note: this must match the mono blocks' (0,2,0) or it loses to
+ * them however late it appears. Both attributes are repeated for that reason. */
+[data-theme=dark][data-palette=strict],
+[data-theme=light][data-palette=strict] {
+  --accent: var(--fg-z2);
+  --accent-ink: var(--bg-base);
+  --hairline: rgba(128, 128, 128, 0.28);
+  --press-fill: var(--fg-z2);
+  --idle-fill: transparent;
+  --info: var(--fg-base);
+  --warning: var(--fg-base);
+}
+
 /* Motion tokens (W10): one curve, named transitions only. */
 :root {
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --t-fast: 120ms;
   --t-slow: 320ms;
+  /* ---------------------------------------------------------------- scales
+   * v2.6.2 consistency pass. Before this the sheet used thirteen spacing
+   * values (5,6,7,9,14 had no place in any scale), eight radii and eleven
+   * font sizes - which is why the surfaces read as separate pages stapled
+   * together rather than one product. These tokens are the whole system;
+   * anything not on a scale is a bug, not a nuance. */
+  --space-1: 4px; /* hairline gaps, icon-to-label */
+  --space-2: 8px; /* inside a control */
+  --space-3: 12px; /* between related controls */
+  --space-4: 16px; /* section padding */
+  --space-5: 24px; /* between sections */
+  --space-6: 32px; /* page gutters */
+  --radius-sm: 6px; /* chips, small buttons */
+  --radius-md: 10px; /* controls, cards */
+  --radius-lg: 16px; /* dialogs, panels */
+  --radius-pill: 999px;
+  /* Type scale: 1.25 ratio, five steps. Body is 13px because the app is
+   * read at arm's length on a phone while holding a controller. */
+  --text-xs: 11px;
+  --text-sm: 13px;
+  --text-md: 15px;
+  --text-lg: 19px;
+  --text-xl: 24px;
 }
 
 html, body {
@@ -4691,14 +4805,14 @@ body {
    * "which build am I actually running?" */
 }
 .app-info h1 {
-  font-size: 18px;
+  font-size: var(--text-lg);
   margin: 0;
   color: var(--fg-z1);
   font-weight: 500;
 }
 .app-info .version {
   display: block;
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--accent);
   letter-spacing: 0.02em;
@@ -4733,17 +4847,17 @@ button:active {
 .button-center {
   position: absolute;
   display: none;
-  margin-top: 4px;
+  margin-top: var(--space-1);
   border: 1px solid var(--hairline);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background-color: var(--bg-z1);
   color: var(--fg-z1);
-  padding: 10px 16px;
+  padding: var(--space-3) 16px;
   min-width: 148px;
   height: 44px;
   left: calc(50% - 74px);
   font-weight: 500;
-  font-size: 15px;
+  font-size: var(--text-md);
   z-index: 10;
   transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
 }
@@ -4790,7 +4904,7 @@ button:active {
   background-color: var(--bg-z1);
   border: 1px solid var(--hairline);
   color: var(--fg-z1);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   width: 44px;
   height: 44px;
   top: 8px;
@@ -4815,9 +4929,9 @@ button:active {
   text-align: center;
   background-color: var(--bg-glass);
   border: 1px solid var(--hairline);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   padding: 0 10px;
-  font-size: 10px;
+  font-size: var(--text-xs);
   color: var(--fg-base);
   z-index: 5;
 }
@@ -4836,11 +4950,11 @@ button:active {
   left: 50%;
   transform: translateX(-50%);
   z-index: 40;
-  border-radius: 12px;
-  padding: 8px 12px;
-  gap: 8px;
+  border-radius: var(--radius-md);
+  padding: var(--space-2) 12px;
+  gap: var(--space-2);
   align-items: center;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--fg-z1);
 }
 .layout-editor-bar.shown {
@@ -4850,8 +4964,8 @@ button:active {
   background: var(--bg-z2);
   color: var(--fg-z1);
   border: 1px solid var(--hairline);
-  border-radius: 8px;
-  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  padding: var(--space-1) 8px;
   font-family: inherit;
 }
 
@@ -4868,9 +4982,9 @@ body.editing #btn_show_settings {
   display: grid;
   grid-template-columns: repeat(5, 6px);
   grid-auto-rows: 6px;
-  gap: 2px;
-  padding: 6px;
-  border-radius: 8px;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
   background-color: var(--bg-z2);
   border: 1px solid var(--hairline);
   flex: none;
@@ -4878,7 +4992,7 @@ body.editing #btn_show_settings {
 .ubit-face .ubit-dot {
   width: 6px;
   height: 6px;
-  border-radius: 2px;
+  border-radius: var(--radius-sm);
   background-color: var(--idle-fill);
   transition: background-color var(--t-fast) var(--ease);
 }
@@ -4915,7 +5029,7 @@ body.editing #btn_show_settings {
   left: 0;
   height: 44px;
   width: 100%;
-  font-size: 12px;
+  font-size: var(--text-sm);
   margin: 0;
   align-items: center;
   z-index: 20;
@@ -4927,27 +5041,50 @@ body.editing #btn_show_settings {
   border-top: 1px solid var(--hairline);
 }
 .statusline i {
-  font-size: 14px;
-  margin-right: 5px;
+  font-size: var(--text-sm);
+  margin-right: var(--space-1);
 }
 .statusline-item {
   display: none;
   align-items: flex-start;
-  margin-left: 5px;
-  margin-right: 5px;
-  font-size: 13px;
+  margin-left: var(--space-1);
+  margin-right: var(--space-1);
+  font-size: var(--text-sm);
   color: var(--fg-z1);
 }
 .connected .statusline-item {
   display: flex;
 }
 .statusline-item:first-child {
-  margin-left: 12px;
+  margin-left: var(--space-3);
   margin-left: calc(env(safe-area-inset-left) + 12px);
 }
 .statusline-item:last-child {
-  margin-right: 12px;
+  margin-right: var(--space-3);
   margin-right: calc(env(safe-area-inset-right) + 12px);
+}
+
+/* connection state as one dot (PLAN §5.3): green / red / grey, no animation */
+.status-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-left: var(--space-3);
+  margin-left: calc(env(safe-area-inset-left) + 12px);
+  margin-right: var(--space-2);
+  background-color: var(--fg-base); /* unknown + unavailable */
+}
+.status-dot[data-state=connected] {
+  background-color: var(--success);
+}
+.status-dot[data-state=disconnected] {
+  background-color: var(--danger);
+}
+
+.status-label {
+  font-size: var(--text-sm);
+  color: var(--fg-base);
 }
 
 .connection {
@@ -4979,7 +5116,7 @@ body.editing #btn_show_settings {
   height: 100%;
   width: 0;
   overflow: hidden;
-  margin-left: 5px;
+  margin-left: var(--space-1);
   margin-left: auto;
   transition: width var(--t-slow) var(--ease);
 }
@@ -4987,14 +5124,14 @@ body.editing #btn_show_settings {
   width: 100%;
 }
 .notification-content {
-  margin-left: 5px;
-  margin-right: 5px;
+  margin-left: var(--space-1);
+  margin-right: var(--space-1);
   width: 100%;
   overflow: hidden;
 }
 .notification i {
-  margin-left: 5px;
-  margin-right: 5px;
+  margin-left: var(--space-1);
+  margin-right: var(--space-1);
 }
 .notification i.alert {
   color: var(--danger);
@@ -5036,49 +5173,61 @@ body.editing #btn_show_settings {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  bottom: 110px;
+  /* SITS AT THE TOP, deliberately. It used to float at bottom:110px, which
+   * covered the lower half of the control pad - the disconnect hint hid the
+   * very controls the user was about to use once connected. The top band is
+   * empty in every layout (the d-pad starts below centre), so the hint can
+   * sit there without taking a control away. */
+  top: 56px;
   width: min(420px, 100% - 32px);
   z-index: 15;
-  border-radius: 16px;
-  padding: 16px;
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
   color: var(--fg-z1);
   text-align: center;
   /* heading vs its 13px body copy was a 1.23x step, just under the 1.25x
    * at which a size change reads as hierarchy rather than emphasis. */
 }
 .helper-card h2 {
-  font-size: 20px;
-  margin: 0 0 6px 0;
+  font-size: var(--text-md);
+  margin: 0 0 4px 0;
   font-weight: 500;
   color: var(--fg-z2);
 }
 .helper-card p {
-  font-size: 13px;
-  margin: 0 0 12px 0;
+  font-size: var(--text-sm);
+  margin: 0 0 10px 0;
   color: var(--fg-base);
 }
 .helper-card button {
   background-color: var(--accent);
   color: var(--accent-ink);
   border: none;
-  border-radius: 10px;
-  padding: 10px 20px;
-  font-size: 14px;
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--text-sm);
   font-family: inherit;
   font-weight: 500;
 }
 .helper-card .helper-dismiss {
   display: block;
-  margin: 10px auto 0 auto;
+  margin: var(--space-2) auto 0 auto;
   background: none;
   border: none;
   color: var(--fg-base);
-  font-size: 12px;
-  padding: 4px 8px;
+  font-size: var(--text-sm);
+  padding: var(--space-1) var(--space-2);
 }
 
 body.disconnected-help:not(.connected) .helper-card {
   display: block;
+}
+
+/* The helper card carries its own CONNECT. The standalone button underneath it
+ * is the same action twice, overlapping - hide it while the card is up, and
+ * bring it back only when the card has been dismissed. */
+body.disconnected-help:not(.connected) #btn_connect {
+  display: none;
 }
 
 /* Settings dialog (W8): grouped sections with sticky headers, frosted panel.
@@ -5094,7 +5243,11 @@ body.disconnected-help:not(.connected) .helper-card {
   /* Must sit above the canvas (z-index 0, later in DOM) and the status
    * line (20) - without this the gamepad paints over the open dialog. */
   z-index: 50;
-  background-color: var(--bg-glass);
+  /* OPAQUE, deliberately. This was --bg-glass (72% alpha), so the live
+   * gamepad canvas showed through the dialog as a blurred grid of control
+   * shapes behind the text - visually noisy and hard to read. A settings
+   * modal is read, not seen through. */
+  background-color: var(--bg-z1);
   color: var(--fg-z2);
   top: 0;
   left: 0;
@@ -5107,14 +5260,19 @@ body.disconnected-help:not(.connected) .helper-card {
    * alone is not a safe hidden state. */
   display: none;
   flex-direction: column;
-  border-radius: 20px 20px 0 0;
+  border-radius: var(--radius-lg) 20px 0 0;
   border: 1px solid var(--hairline);
   /* no backdrop-filter: full-screen modal over a live canvas */
+  /* Two-pane (v2.6.0): topic list beside the detail pane, so a user can see
+   * which part of Settings they are in. Collapses to a scrollable strip above
+   * the content on narrow screens. */
+  /* one pane at a time */
   /* sticky section headers (W8) */
   /* theme selector chips (W1) */
+  /* palette row: same visual language as the mode chips */
 }
 .settings-dialog .header, .settings-dialog .content {
-  padding: 12px 16px;
+  padding: var(--space-3) 16px;
 }
 .settings-dialog.shown {
   display: flex;
@@ -5123,7 +5281,7 @@ body.disconnected-help:not(.connected) .helper-card {
   background-color: var(--bg-z2);
   color: var(--fg-z1);
   border: 1px solid var(--hairline);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   width: fit-content;
   height: fit-content;
   font-size: 1.2em;
@@ -5133,7 +5291,7 @@ body.disconnected-help:not(.connected) .helper-card {
   box-sizing: border-box;
   align-items: center;
   border-bottom: 1px solid var(--hairline);
-  padding: 12px 16px;
+  padding: var(--space-3) 16px;
   /* a real heading step above body text: 18px over a 13px base was a
    * 1.14x ratio, so the modal title read as bold body copy
    * (detector: flat-type-hierarchy). 22px gives the 1.25x the eye needs
@@ -5143,7 +5301,7 @@ body.disconnected-help:not(.connected) .helper-card {
    * size it (it measured ~24px before). */
 }
 .settings-dialog .header h1 {
-  font-size: 22px;
+  font-size: var(--text-xl);
   margin: 0;
   font-weight: 500;
 }
@@ -5160,52 +5318,124 @@ body.disconnected-help:not(.connected) .helper-card {
   justify-content: center;
   font-size: 1.1em;
   line-height: 1;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   cursor: pointer;
 }
 .settings-dialog select {
   background: var(--bg-z2);
   color: var(--fg-z1);
   border: 1px solid var(--hairline);
-  border-radius: 8px;
-  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) 8px;
   display: block;
   font-family: inherit;
   max-width: 100%;
 }
+.settings-dialog .settings-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0; /* lets the child scroll instead of growing */
+}
+.settings-dialog .settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1); /* 4px grid */
+  flex: 0 0 168px;
+  padding: var(--space-3) 8px 24px 16px;
+  border-right: 1px solid var(--hairline);
+}
+.settings-dialog .settings-nav button {
+  display: block;
+  width: 100%;
+  padding: var(--space-2) 10px;
+  text-align: left;
+  font-size: 0.95em;
+  background-color: transparent;
+  color: var(--fg-z1);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+}
+.settings-dialog .settings-nav button.on {
+  background-color: var(--bg-z2);
+  color: var(--fg-z2);
+  border-color: var(--hairline);
+}
+.settings-dialog .settings-nav button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
 .settings-dialog .content {
-  height: 100%;
-  overflow: auto;
+  flex: 1 1 auto;
+  min-width: 0;
+  /* height:100% on a flex child resolves against the PARENT's height, not
+   * the space left over, so it overflowed the dialog and drew over the
+   * status line. Let flex size it and keep the scroll inside. */
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
   padding: 0 16px 24px 16px;
+}
+.settings-dialog .settings-section[hidden] {
+  display: none;
+}
+@media (max-width: 720px) {
+  .settings-dialog .settings-body {
+    flex-direction: column;
+  }
+  .settings-dialog .settings-nav {
+    flex: 0 0 auto;
+    flex-direction: row;
+    gap: var(--space-1);
+    /* six topics do not fit 390px: scroll, but make the scrolling
+     * obvious instead of silently hiding the last two tabs */
+    overflow-x: auto;
+    scrollbar-width: none; /* Firefox */
+    -webkit-overflow-scrolling: touch;
+    padding: var(--space-2) 16px;
+    border-right: 0;
+    border-bottom: 1px solid var(--hairline);
+    /* fade the right edge so a cut-off tab reads as "scroll me" */
+    mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
+  }
+  .settings-dialog .settings-nav::-webkit-scrollbar {
+    display: none;
+  }
+  .settings-dialog .settings-nav button {
+    width: auto;
+    white-space: nowrap;
+    flex: 0 0 auto;
+    padding: var(--space-2) var(--space-3);
+  }
 }
 .settings-dialog form {
   display: block;
 }
 .settings-dialog .settings-section {
-  padding-top: 4px;
+  padding-top: var(--space-1);
 }
 .settings-dialog .settings-section-title {
   position: sticky;
   top: 0;
   z-index: 2;
   margin: 0 -16px 8px -16px;
-  padding: 12px 16px 8px 16px;
-  font-size: 13px;
+  padding: var(--space-3) 16px 8px 16px;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--fg-base);
   background-color: var(--bg-z2);
   border-bottom: 1px solid var(--hairline);
 }
 .settings-dialog .form-control {
-  margin-bottom: 8px;
-  margin-top: 8px;
-  font-size: 14px;
+  margin-bottom: var(--space-2);
+  margin-top: var(--space-2);
+  font-size: var(--text-sm);
 }
 .settings-dialog .form-cb {
   line-height: 1.2;
   display: grid;
   grid-template-columns: 1.15em auto;
-  gap: 10px;
+  gap: var(--space-3);
   align-items: center;
 }
 .settings-dialog input[type=checkbox] {
@@ -5217,7 +5447,7 @@ body.disconnected-help:not(.connected) .helper-card {
   width: 1.15em;
   height: 1.15em;
   border: 1px solid var(--hairline);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   display: grid;
   place-content: center;
 }
@@ -5248,18 +5478,18 @@ body.disconnected-help:not(.connected) .helper-card {
 }
 .settings-dialog .theme-chips {
   display: flex;
-  gap: 8px;
-  margin: 8px 0 4px 0;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 4px 0;
 }
 .settings-dialog .theme-chip {
   flex: 1;
   text-align: center;
-  padding: 8px 0;
-  border-radius: 8px;
+  padding: var(--space-2) 0;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--hairline);
   background-color: var(--bg-z2);
   color: var(--fg-base);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-family: inherit;
   cursor: pointer;
   transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
@@ -5269,39 +5499,71 @@ body.disconnected-help:not(.connected) .helper-card {
   color: var(--accent-ink);
   border-color: transparent;
 }
+.settings-dialog .palette-chips {
+  display: flex;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 4px 0;
+}
+.settings-dialog .palette-chip {
+  flex: 1;
+  text-align: center;
+  padding: var(--space-2) 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hairline);
+  background-color: var(--bg-z2);
+  color: var(--fg-base);
+  font-size: var(--text-sm);
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.settings-dialog .palette-chip.on {
+  background-color: var(--accent);
+  color: var(--accent-ink);
+  border-color: transparent;
+}
+.settings-dialog .palette-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
 .settings-dialog .remap-table {
   width: 100%;
-  font-size: 13px;
+  font-size: var(--text-sm);
   border-collapse: collapse;
 }
 .settings-dialog .remap-table td {
-  padding: 6px 4px;
+  padding: var(--space-2) 4px;
   border-bottom: 1px solid var(--hairline);
 }
 .settings-dialog .remap-table td.capturing {
   color: var(--warning);
 }
 .settings-dialog .remap-hint {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--fg-base);
-  margin: 4px 0 8px 0;
+  margin: var(--space-1) 0 8px 0;
 }
 .settings-dialog .rebind-button, .settings-dialog .remap-reset, .settings-dialog .dir-chip {
   background-color: var(--bg-z2);
   color: var(--fg-z1);
   border: 1px solid var(--hairline);
-  border-radius: 8px;
-  padding: 6px 12px;
-  font-size: 13px;
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) 12px;
+  font-size: var(--text-sm);
   cursor: pointer;
   font-family: inherit;
 }
 .settings-dialog .remap-reset {
-  margin-top: 10px;
+  margin-top: var(--space-3);
 }
 .settings-dialog .dir-chip {
-  padding: 4px 10px;
-  margin: 0 4px 4px 0;
+  /* eight chips must fit one row at 390px: a fixed square-ish target
+   * instead of text-width padding, which wrapped "F"/"4" onto a second
+   * line and made the row read as two groups. */
+  min-width: 30px;
+  padding: var(--space-1) var(--space-1);
+  margin: 0 var(--space-1) var(--space-1) 0;
+  text-align: center;
 }
 .settings-dialog .dir-chip.on {
   background-color: var(--accent);
@@ -5310,20 +5572,20 @@ body.disconnected-help:not(.connected) .helper-card {
 }
 .settings-dialog .controller-list {
   list-style: none;
-  margin: 4px 0;
+  margin: var(--space-1) 0;
   padding: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .settings-dialog .controller-list li {
-  padding: 2px 0;
+  padding: var(--space-1) 0;
   color: var(--fg-base);
 }
 .settings-dialog .controller-list li.active {
   color: var(--success);
 }
 .settings-dialog .controller-test {
-  font-size: 12px;
-  margin: 2px 0 10px 0;
+  font-size: var(--text-sm);
+  margin: var(--space-1) 0 10px 0;
   color: var(--fg-base);
 }
 .settings-dialog .controller-test span {
@@ -5364,9 +5626,9 @@ canvas {
   transform: translateX(-50%);
   bottom: 60px;
   z-index: 15;
-  border-radius: 12px;
-  padding: 8px 14px;
-  font-size: 12px;
+  border-radius: var(--radius-md);
+  padding: var(--space-2) 14px;
+  font-size: var(--text-sm);
   color: var(--fg-z1);
   max-width: calc(100% - 32px);
   text-align: center;
@@ -5409,36 +5671,36 @@ canvas {
 }
 .onboarding .onboarding-card {
   width: min(360px, 100% - 40px);
-  border-radius: 20px;
-  padding: 24px;
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
   text-align: center;
   color: var(--fg-z2);
 }
 .onboarding .onboarding-card .face-slot {
   display: flex;
   justify-content: center;
-  margin-bottom: 16px;
+  margin-bottom: var(--space-4);
 }
 .onboarding .onboarding-card h2 {
-  font-size: 22px;
+  font-size: var(--text-xl);
   font-weight: 500;
   margin: 0 0 8px 0;
 }
 .onboarding .onboarding-card p {
-  font-size: 14px;
+  font-size: var(--text-sm);
   color: var(--fg-base);
   margin: 0 0 20px 0;
   line-height: 1.5;
 }
 .onboarding .onboarding-card .onboard-actions {
   display: flex;
-  gap: 10px;
+  gap: var(--space-3);
   justify-content: center;
 }
 .onboarding .onboarding-card button {
-  border-radius: 10px;
-  padding: 10px 18px;
-  font-size: 14px;
+  border-radius: var(--radius-md);
+  padding: var(--space-3) 18px;
+  font-size: var(--text-sm);
   font-family: inherit;
   font-weight: 500;
   border: 1px solid var(--hairline);
@@ -5452,23 +5714,23 @@ canvas {
 }
 .onboarding .onboarding-card .onboard-skip {
   display: block;
-  margin: 14px auto 0 auto;
+  margin: var(--space-4) auto 0 auto;
   background: none;
   border: none;
   color: var(--fg-base);
-  font-size: 12px;
-  padding: 4px 8px;
+  font-size: var(--text-sm);
+  padding: var(--space-1) 8px;
 }
 .onboarding .onboarding-card .onboard-dots {
   display: flex;
-  gap: 6px;
+  gap: var(--space-2);
   justify-content: center;
-  margin-top: 16px;
+  margin-top: var(--space-4);
 }
 .onboarding .onboarding-card .onboard-dots span {
   width: 6px;
   height: 6px;
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   background-color: var(--idle-fill);
   transition: background-color var(--t-fast) var(--ease);
 }
@@ -5496,7 +5758,7 @@ canvas {
   top: 0;
   left: 0;
   right: 0;
-  padding: 10px 130px 10px 12px;
+  padding: var(--space-3) 130px 10px 12px;
   z-index: 30;
   justify-content: flex-end;
   pointer-events: none; /* click-through except the button */
@@ -5514,9 +5776,9 @@ body.multi-robot .robot-bar .robot-add-btn {
   background: var(--accent);
   color: var(--accent-ink);
   border: none;
-  border-radius: 8px;
-  padding: 9px 18px;
-  font-size: 13px;
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) 18px;
+  font-size: var(--text-sm);
   font-family: inherit;
   font-weight: 500;
   cursor: pointer;
@@ -5542,7 +5804,7 @@ body.multi-robot .robot-bar .robot-add-btn {
   /* horizontal strip: every card keeps its own column, never wraps */
   flex-flow: row nowrap;
   align-items: stretch;
-  gap: 16px;
+  gap: var(--space-4);
   padding: 0 24px;
   box-sizing: border-box;
   /* plain, non-smooth, non-snapping scrolling like any normal web page */
@@ -5560,7 +5822,7 @@ body.multi-robot .robot-bar .robot-add-btn {
 }
 .robot-grid::-webkit-scrollbar-thumb {
   background: var(--hairline);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 body.multi-robot .robot-grid:not([hidden]) {
@@ -5578,7 +5840,9 @@ body.multi-robot .robot-grid:not([hidden]) {
   display: flex;
   align-items: stretch;
   justify-content: center;
-  padding: 56px 0 24px;
+  /* top gap clears the absolute app title / settings button above the strip;
+   * a positioning offset, not part of the spacing rhythm. */
+  padding: 56px 0 var(--space-5);
   box-sizing: border-box;
   background-color: transparent;
   /* no snap: plain scrolling like a normal page */
@@ -5596,15 +5860,15 @@ body.multi-robot .robot-grid:not([hidden]) {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-4);
   width: 100%; /* width comes from the cell column */
   height: 100%;
   max-height: 100%;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 20px;
+  padding: var(--space-5);
   box-sizing: border-box;
-  border-radius: 22px;
+  border-radius: var(--radius-lg);
   /* deeper surface + shadow = it floats above the page */
   background-color: var(--bg-z2);
   border: 1px solid var(--hairline);
@@ -5616,7 +5880,7 @@ body.multi-robot .robot-grid:not([hidden]) {
 }
 .robot-card-full::-webkit-scrollbar-thumb {
   background: var(--hairline);
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
 }
 
 .robot-card.inert {
@@ -5630,14 +5894,14 @@ body.multi-robot .robot-grid:not([hidden]) {
 .robot-card-title {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding-bottom: 12px;
+  gap: var(--space-3);
+  padding-bottom: var(--space-3);
   border-bottom: 1px solid var(--hairline);
 }
 .robot-card-title .robot-dot {
   width: 10px;
   height: 10px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background-color: var(--fg-base);
   flex: 0 0 auto;
 }
@@ -5647,7 +5911,7 @@ body.multi-robot .robot-grid:not([hidden]) {
 .robot-card-title .robot-name {
   cursor: pointer;
   color: var(--fg-z1);
-  font-size: 18px;
+  font-size: var(--text-lg);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
@@ -5658,9 +5922,9 @@ body.multi-robot .robot-grid:not([hidden]) {
   background: var(--bg-base);
   color: var(--fg-z1);
   border: 1px solid var(--hairline);
-  border-radius: 10px;
-  padding: 9px 16px;
-  font-size: 13px;
+  border-radius: var(--radius-md);
+  padding: var(--space-2) 16px;
+  font-size: var(--text-sm);
   font-family: inherit;
   cursor: pointer;
   transition: background-color var(--t-fast) var(--ease);
@@ -5683,28 +5947,31 @@ body.multi-robot .robot-grid:not([hidden]) {
 .robot-card-body {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-4);
 }
 
 .robot-card-mid {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 4px 0;
+  gap: var(--space-4);
+  padding: var(--space-1) 0;
+  /* reuse the status dot, but drop the statusline's safe-area inset: the card
+   * has its own grip, and the inset would push the dot off the card grid. */
 }
-.robot-card-mid .robot-face {
-  transform: scale(1.1);
-  transform-origin: left center;
+.robot-card-mid .robot-dot {
+  flex: 0 0 auto;
+  margin-left: 0;
+  margin-right: 0;
 }
 .robot-card-mid .robot-controller-line {
   color: var(--fg-z1);
-  font-size: 14px;
+  font-size: var(--text-sm);
 }
 
 .robot-card-col {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
   min-width: 0;
 }
 
@@ -5712,12 +5979,12 @@ body.multi-robot .robot-grid:not([hidden]) {
 .robot-card-profile {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-3);
 }
 .robot-card-layout .robot-card-label,
 .robot-card-profile .robot-card-label {
   color: var(--fg-base);
-  font-size: 13px;
+  font-size: var(--text-sm);
   white-space: nowrap;
   min-width: 58px;
 }
@@ -5729,9 +5996,9 @@ body.multi-robot .robot-grid:not([hidden]) {
   background: var(--bg-base);
   color: var(--fg-z1);
   border: 1px solid var(--hairline);
-  border-radius: 10px;
-  padding: 10px;
-  font-size: 14px;
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  font-size: var(--text-sm);
   font-family: inherit;
   min-width: 0;
 }
@@ -5740,14 +6007,14 @@ body.multi-robot .robot-grid:not([hidden]) {
   width: 100%;
   color: var(--danger);
   background: transparent;
-  margin-top: 2px;
+  margin-top: var(--space-1);
 }
 
 /* --------------------------------------------------- pressed chips row */
 .robot-chips {
   display: grid;
   grid-template-columns: repeat(8, 1fr);
-  gap: 7px;
+  gap: var(--space-2);
 }
 
 .robot-chip {
@@ -5755,12 +6022,12 @@ body.multi-robot .robot-grid:not([hidden]) {
   align-items: center;
   justify-content: center;
   height: 46px;
-  font-size: 17px;
+  font-size: var(--text-lg);
   font-weight: 600;
   color: var(--fg-base);
   background-color: var(--bg-base);
   border: 1px solid var(--hairline);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   opacity: 0.55;
   transition: opacity var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
 }
@@ -5773,13 +6040,13 @@ body.multi-robot .robot-grid:not([hidden]) {
 }
 
 .robot-stick-line {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--fg-z1);
 }
 
 .robot-pressed {
   color: var(--accent);
-  font-size: 13px;
+  font-size: var(--text-sm);
   min-height: 16px;
 }
 
@@ -5792,7 +6059,7 @@ body.multi-robot .robot-grid:not([hidden]) {
 @media (max-width: 760px) {
   .robot-grid {
     padding: 0 12px;
-    gap: 12px;
+    gap: var(--space-3);
   }
   .robot-grid-cell {
     width: 88vw;
@@ -5800,18 +6067,18 @@ body.multi-robot .robot-grid:not([hidden]) {
     max-width: none;
   }
   .robot-card-full {
-    border-radius: 18px;
-    padding: 16px;
+    border-radius: var(--radius-lg);
+    padding: var(--space-4);
   }
   .robot-chips {
-    gap: 5px;
+    gap: var(--space-1);
   }
   .robot-chip {
     height: 42px;
-    font-size: 16px;
-    border-radius: 8px;
+    font-size: var(--text-md);
+    border-radius: var(--radius-sm);
   }
   .robot-name {
-    font-size: 16px;
+    font-size: var(--text-md);
   }
 }

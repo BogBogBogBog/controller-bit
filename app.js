@@ -509,17 +509,35 @@ function changed() {
     cb();
   }
 }
-function getControlForButton(physicalIdx) {
-  return load().buttons[String(physicalIdx)] || null;
+function setProfileTarget(hooks) {
+  profileTarget = hooks;
+  changed();
 }
-function getButtonForControl(controlId) {
-  const { buttons } = load();
+function getProfileTargetLabel() {
+  return profileTarget && typeof profileTarget.label === "function" ? profileTarget.label() : null;
+}
+function getEditableButtonForControl(controlId) {
+  const buttons = profileTarget ? profileTarget.getButtons() : load().buttons;
   for (const [idxStr, ctrl] of Object.entries(buttons)) {
     if (ctrl === controlId) {
       return Number(idxStr);
     }
   }
   return null;
+}
+function setEditableButtonBinding(controlId, physicalIdx) {
+  if (!CONTROL_CODES.hasOwnProperty(controlId)) {
+    return;
+  }
+  if (profileTarget) {
+    profileTarget.setButton(controlId, physicalIdx);
+    changed();
+    return;
+  }
+  setButtonBinding(controlId, physicalIdx);
+}
+function getControlForButton(physicalIdx) {
+  return load().buttons[String(physicalIdx)] || null;
 }
 function setButtonBinding(controlId, physicalIdx) {
   if (!CONTROL_CODES.hasOwnProperty(controlId)) {
@@ -568,6 +586,10 @@ function physicalLabel(physicalIdx) {
   };
   return names[physicalIdx] || `Button ${physicalIdx}`;
 }
+function controlLabel(controlId) {
+  const alias = ALIAS_BY_CONTROL[controlId];
+  return alias ? `${alias} (${controlId})` : `micro:bit ${controlId}`;
+}
 function sectorLabel(sector) {
   const names = {
     up: "Stick up",
@@ -581,9 +603,19 @@ function sectorLabel(sector) {
   };
   return names[sector] || sector;
 }
-var CONTROL_CODES, CONTROL_IDS, DEFAULT_BUTTON_MAP, DEFAULT_DIRECTION_MAP, DIRECTION_ROWS, STORAGE_KEY, state, listeners;
+var ALIAS_BY_CONTROL, CONTROL_CODES, CONTROL_IDS, DEFAULT_BUTTON_MAP, DEFAULT_DIRECTION_MAP, DIRECTION_ROWS, STORAGE_KEY, state, listeners, profileTarget;
 var init_bindings = __esm({
   "src/js/bindings.js"() {
+    ALIAS_BY_CONTROL = {
+      "A": "\u25B2",
+      "B": "\u25BC",
+      "C": "\u25C0",
+      "D": "\u25B6",
+      "1": "C",
+      "2": "D",
+      "3": "E",
+      "4": "F"
+    };
     CONTROL_CODES = {
       "A": { down: 1, up: 2 },
       "B": { down: 3, up: 4 },
@@ -594,7 +626,7 @@ var init_bindings = __esm({
       "3": { down: 13, up: 14 },
       "4": { down: 15, up: 16 }
     };
-    CONTROL_IDS = Object.keys(CONTROL_CODES);
+    CONTROL_IDS = ["A", "B", "C", "D", "1", "2", "3", "4"];
     DEFAULT_BUTTON_MAP = {
       "0": "A",
       // pad A (bottom)      -> micro:bit A
@@ -635,6 +667,7 @@ var init_bindings = __esm({
     STORAGE_KEY = "controllerBindingsV2";
     state = null;
     listeners = [];
+    profileTarget = null;
   }
 });
 
@@ -694,6 +727,19 @@ function getProfile(name) {
   migrateLegacy();
   const all = readJSON(PROFILES_KEY) || {};
   return sanitise(all[name]) || sanitise(readJSON(LEGACY_KEY)) || blankProfile();
+}
+function saveProfile(name, data) {
+  if (!name || typeof name !== "string") {
+    return false;
+  }
+  const clean = sanitise(data);
+  if (!clean) {
+    return false;
+  }
+  const all = readJSON(PROFILES_KEY) || {};
+  all[name] = clean;
+  writeJSON(PROFILES_KEY, all);
+  return true;
 }
 function deleteProfile(name) {
   migrateLegacy();
@@ -979,33 +1025,33 @@ init_notification();
 var LAYOUTS = {
   "1": [
     { kind: "square", id: "filler1", x: 40, y: 0, alignX: "left", alignY: "center" },
-    { kind: "button", id: "C", x: 20, y: 0, alignX: "left", alignY: "center", shape: "square", keyboardButton: "ArrowLeft", altText: "\u25C0", altTextAlign: "right" },
-    { kind: "button", id: "D", x: 60, y: 0, alignX: "left", alignY: "center", shape: "square", keyboardButton: "ArrowRight", altText: "\u25B6", altTextAlign: "left" },
-    { kind: "button", id: "A", x: 40, y: -20, alignX: "left", alignY: "center", shape: "square", keyboardButton: "ArrowUp", altText: "\u25B2", altTextAlign: "bottom" },
-    { kind: "button", id: "B", x: 40, y: 20, alignX: "left", alignY: "center", shape: "square", keyboardButton: "ArrowDown", altText: "\u25BC", altTextAlign: "top" },
-    { kind: "button", id: "3", x: 20, y: 0, alignX: "right", alignY: "center", shape: "round", keyboardButton: "3", altText: "3", altTextAlign: "left" },
-    { kind: "button", id: "4", x: 60, y: 0, alignX: "right", alignY: "center", shape: "round", keyboardButton: "4", altText: "4", altTextAlign: "right" },
-    { kind: "button", id: "1", x: 40, y: -20, alignX: "right", alignY: "center", shape: "round", keyboardButton: "1", altText: "1", altTextAlign: "bottom" },
-    { kind: "button", id: "2", x: 40, y: 20, alignX: "right", alignY: "center", shape: "round", keyboardButton: "2", altText: "2", altTextAlign: "top" }
+    { kind: "button", id: "C", alias: "\u25C0", x: 20, y: 0, alignX: "left", alignY: "center", shape: "square", keyboardButton: "ArrowLeft", altText: "\u25C0", altTextAlign: "right" },
+    { kind: "button", id: "D", alias: "\u25B6", x: 60, y: 0, alignX: "left", alignY: "center", shape: "square", keyboardButton: "ArrowRight", altText: "\u25B6", altTextAlign: "left" },
+    { kind: "button", id: "A", alias: "\u25B2", x: 40, y: -20, alignX: "left", alignY: "center", shape: "square", keyboardButton: "ArrowUp", altText: "\u25B2", altTextAlign: "bottom" },
+    { kind: "button", id: "B", alias: "\u25BC", x: 40, y: 20, alignX: "left", alignY: "center", shape: "square", keyboardButton: "ArrowDown", altText: "\u25BC", altTextAlign: "top" },
+    { kind: "button", id: "3", alias: "E", x: 20, y: 0, alignX: "right", alignY: "center", shape: "round", keyboardButton: "3", altText: "3", altTextAlign: "left" },
+    { kind: "button", id: "4", alias: "F", x: 60, y: 0, alignX: "right", alignY: "center", shape: "round", keyboardButton: "4", altText: "4", altTextAlign: "right" },
+    { kind: "button", id: "1", alias: "C", x: 40, y: -20, alignX: "right", alignY: "center", shape: "round", keyboardButton: "1", altText: "1", altTextAlign: "bottom" },
+    { kind: "button", id: "2", alias: "D", x: 40, y: 20, alignX: "right", alignY: "center", shape: "round", keyboardButton: "2", altText: "2", altTextAlign: "top" }
   ],
   "2": [
     { kind: "square", id: "filler2", x: 40, y: 0, alignX: "right", alignY: "center" },
     { kind: "square", id: "filler1", x: 40, y: 0, alignX: "left", alignY: "center" },
-    { kind: "button", id: "C", x: 20, y: 0, alignX: "left", alignY: "center", shape: "square", keyboardButton: "ArrowLeft", altText: "\u25C0", altTextAlign: "right" },
-    { kind: "button", id: "D", x: 60, y: 0, alignX: "left", alignY: "center", shape: "square", keyboardButton: "ArrowRight", altText: "\u25B6", altTextAlign: "left" },
-    { kind: "button", id: "A", x: 40, y: -20, alignX: "left", alignY: "center", shape: "square", keyboardButton: "ArrowUp", altText: "\u25B2", altTextAlign: "bottom" },
-    { kind: "button", id: "B", x: 40, y: 20, alignX: "left", alignY: "center", shape: "square", keyboardButton: "ArrowDown", altText: "\u25BC", altTextAlign: "top" },
-    { kind: "button", id: "3", x: 20, y: 0, alignX: "right", alignY: "center", shape: "square", keyboardButton: "3" },
-    { kind: "button", id: "4", x: 60, y: 0, alignX: "right", alignY: "center", shape: "square", keyboardButton: "4" },
-    { kind: "button", id: "1", x: 40, y: -20, alignX: "right", alignY: "center", shape: "square", keyboardButton: "1" },
-    { kind: "button", id: "2", x: 40, y: 20, alignX: "right", alignY: "center", shape: "square", keyboardButton: "2" }
+    { kind: "button", id: "C", alias: "\u25C0", x: 20, y: 0, alignX: "left", alignY: "center", shape: "square", keyboardButton: "ArrowLeft", altText: "\u25C0", altTextAlign: "right" },
+    { kind: "button", id: "D", alias: "\u25B6", x: 60, y: 0, alignX: "left", alignY: "center", shape: "square", keyboardButton: "ArrowRight", altText: "\u25B6", altTextAlign: "left" },
+    { kind: "button", id: "A", alias: "\u25B2", x: 40, y: -20, alignX: "left", alignY: "center", shape: "square", keyboardButton: "ArrowUp", altText: "\u25B2", altTextAlign: "bottom" },
+    { kind: "button", id: "B", alias: "\u25BC", x: 40, y: 20, alignX: "left", alignY: "center", shape: "square", keyboardButton: "ArrowDown", altText: "\u25BC", altTextAlign: "top" },
+    { kind: "button", id: "3", alias: "E", x: 20, y: 0, alignX: "right", alignY: "center", shape: "square", keyboardButton: "3" },
+    { kind: "button", id: "4", alias: "F", x: 60, y: 0, alignX: "right", alignY: "center", shape: "square", keyboardButton: "4" },
+    { kind: "button", id: "1", alias: "C", x: 40, y: -20, alignX: "right", alignY: "center", shape: "square", keyboardButton: "1" },
+    { kind: "button", id: "2", alias: "D", x: 40, y: 20, alignX: "right", alignY: "center", shape: "square", keyboardButton: "2" }
   ],
   "4": [
     { kind: "joystick", id: "stick", x: 40, y: 0, alignX: "left", alignY: "center" },
-    { kind: "button", id: "3", x: 20, y: 0, alignX: "right", alignY: "center", shape: "round", keyboardButton: "3", altText: "3", altTextAlign: "left" },
-    { kind: "button", id: "4", x: 60, y: 0, alignX: "right", alignY: "center", shape: "round", keyboardButton: "4", altText: "4", altTextAlign: "right" },
-    { kind: "button", id: "1", x: 40, y: -20, alignX: "right", alignY: "center", shape: "round", keyboardButton: "1", altText: "1", altTextAlign: "bottom" },
-    { kind: "button", id: "2", x: 40, y: 20, alignX: "right", alignY: "center", shape: "round", keyboardButton: "2", altText: "2", altTextAlign: "top" }
+    { kind: "button", id: "3", alias: "E", x: 20, y: 0, alignX: "right", alignY: "center", shape: "round", keyboardButton: "3", altText: "3", altTextAlign: "left" },
+    { kind: "button", id: "4", alias: "F", x: 60, y: 0, alignX: "right", alignY: "center", shape: "round", keyboardButton: "4", altText: "4", altTextAlign: "right" },
+    { kind: "button", id: "1", alias: "C", x: 40, y: -20, alignX: "right", alignY: "center", shape: "round", keyboardButton: "1", altText: "1", altTextAlign: "bottom" },
+    { kind: "button", id: "2", alias: "D", x: 40, y: 20, alignX: "right", alignY: "center", shape: "round", keyboardButton: "2", altText: "2", altTextAlign: "top" }
   ],
   "9": [
     { kind: "joystick", id: "left", x: 40, y: 0, alignX: "left", alignY: "center", lockX: true, bindUp: "ArrowUp", bindDown: "ArrowDown" },
@@ -1020,31 +1066,31 @@ var LAYOUT_OPTIONS = [
 ];
 var LAYOUTS_PORTRAIT = {
   "1": [
-    { kind: "button", id: "3", x: 0, y: -42, alignX: "center", alignY: "center", shape: "round", keyboardButton: "3", altText: "3", altTextAlign: "bottom" },
-    { kind: "button", id: "1", x: -18, y: -32, alignX: "center", alignY: "center", shape: "round", keyboardButton: "1", altText: "1", altTextAlign: "bottom" },
-    { kind: "button", id: "4", x: 18, y: -32, alignX: "center", alignY: "center", shape: "round", keyboardButton: "4", altText: "4", altTextAlign: "bottom" },
-    { kind: "button", id: "2", x: 0, y: -22, alignX: "center", alignY: "center", shape: "round", keyboardButton: "2", altText: "2", altTextAlign: "bottom" },
-    { kind: "button", id: "A", x: 0, y: 8, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowUp", altText: "\u25B2", altTextAlign: "bottom" },
-    { kind: "button", id: "B", x: 0, y: 34, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowDown", altText: "\u25BC", altTextAlign: "top" },
-    { kind: "button", id: "C", x: -24, y: 21, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowLeft", altText: "\u25C0", altTextAlign: "right" },
-    { kind: "button", id: "D", x: 24, y: 21, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowRight", altText: "\u25B6", altTextAlign: "left" }
+    { kind: "button", id: "3", alias: "E", x: 0, y: -42, alignX: "center", alignY: "center", shape: "round", keyboardButton: "3", altText: "3", altTextAlign: "bottom" },
+    { kind: "button", id: "1", alias: "C", x: -18, y: -32, alignX: "center", alignY: "center", shape: "round", keyboardButton: "1", altText: "1", altTextAlign: "bottom" },
+    { kind: "button", id: "4", alias: "F", x: 18, y: -32, alignX: "center", alignY: "center", shape: "round", keyboardButton: "4", altText: "4", altTextAlign: "bottom" },
+    { kind: "button", id: "2", alias: "D", x: 0, y: -22, alignX: "center", alignY: "center", shape: "round", keyboardButton: "2", altText: "2", altTextAlign: "bottom" },
+    { kind: "button", id: "A", alias: "\u25B2", x: 0, y: 8, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowUp", altText: "\u25B2", altTextAlign: "bottom" },
+    { kind: "button", id: "B", alias: "\u25BC", x: 0, y: 34, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowDown", altText: "\u25BC", altTextAlign: "top" },
+    { kind: "button", id: "C", alias: "\u25C0", x: -24, y: 21, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowLeft", altText: "\u25C0", altTextAlign: "right" },
+    { kind: "button", id: "D", alias: "\u25B6", x: 24, y: 21, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowRight", altText: "\u25B6", altTextAlign: "left" }
   ],
   "2": [
-    { kind: "button", id: "3", x: 0, y: -42, alignX: "center", alignY: "center", shape: "square", keyboardButton: "3" },
-    { kind: "button", id: "1", x: -18, y: -32, alignX: "center", alignY: "center", shape: "square", keyboardButton: "1" },
-    { kind: "button", id: "4", x: 18, y: -32, alignX: "center", alignY: "center", shape: "square", keyboardButton: "4" },
-    { kind: "button", id: "2", x: 0, y: -22, alignX: "center", alignY: "center", shape: "square", keyboardButton: "2" },
-    { kind: "button", id: "A", x: 0, y: 8, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowUp", altText: "\u25B2", altTextAlign: "bottom" },
-    { kind: "button", id: "B", x: 0, y: 34, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowDown", altText: "\u25BC", altTextAlign: "top" },
-    { kind: "button", id: "C", x: -24, y: 21, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowLeft", altText: "\u25C0", altTextAlign: "right" },
-    { kind: "button", id: "D", x: 24, y: 21, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowRight", altText: "\u25B6", altTextAlign: "left" }
+    { kind: "button", id: "3", alias: "E", x: 0, y: -42, alignX: "center", alignY: "center", shape: "square", keyboardButton: "3" },
+    { kind: "button", id: "1", alias: "C", x: -18, y: -32, alignX: "center", alignY: "center", shape: "square", keyboardButton: "1" },
+    { kind: "button", id: "4", alias: "F", x: 18, y: -32, alignX: "center", alignY: "center", shape: "square", keyboardButton: "4" },
+    { kind: "button", id: "2", alias: "D", x: 0, y: -22, alignX: "center", alignY: "center", shape: "square", keyboardButton: "2" },
+    { kind: "button", id: "A", alias: "\u25B2", x: 0, y: 8, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowUp", altText: "\u25B2", altTextAlign: "bottom" },
+    { kind: "button", id: "B", alias: "\u25BC", x: 0, y: 34, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowDown", altText: "\u25BC", altTextAlign: "top" },
+    { kind: "button", id: "C", alias: "\u25C0", x: -24, y: 21, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowLeft", altText: "\u25C0", altTextAlign: "right" },
+    { kind: "button", id: "D", alias: "\u25B6", x: 24, y: 21, alignX: "center", alignY: "center", shape: "square", keyboardButton: "ArrowRight", altText: "\u25B6", altTextAlign: "left" }
   ],
   "4": [
     { kind: "joystick", id: "stick", x: -28, y: 24, alignX: "center", alignY: "center" },
-    { kind: "button", id: "1", x: 20, y: -32, alignX: "center", alignY: "center", shape: "round", keyboardButton: "1", altText: "1", altTextAlign: "bottom" },
-    { kind: "button", id: "2", x: 20, y: 0, alignX: "center", alignY: "center", shape: "round", keyboardButton: "2", altText: "2", altTextAlign: "top" },
-    { kind: "button", id: "3", x: 2, y: -16, alignX: "center", alignY: "center", shape: "round", keyboardButton: "3", altText: "3", altTextAlign: "left" },
-    { kind: "button", id: "4", x: 20, y: -16, alignX: "center", alignY: "center", shape: "round", keyboardButton: "4", altText: "4", altTextAlign: "right" }
+    { kind: "button", id: "1", alias: "C", x: 20, y: -32, alignX: "center", alignY: "center", shape: "round", keyboardButton: "1", altText: "1", altTextAlign: "bottom" },
+    { kind: "button", id: "2", alias: "D", x: 20, y: 0, alignX: "center", alignY: "center", shape: "round", keyboardButton: "2", altText: "2", altTextAlign: "top" },
+    { kind: "button", id: "3", alias: "E", x: 2, y: -16, alignX: "center", alignY: "center", shape: "round", keyboardButton: "3", altText: "3", altTextAlign: "left" },
+    { kind: "button", id: "4", alias: "F", x: 20, y: -16, alignX: "center", alignY: "center", shape: "round", keyboardButton: "4", altText: "4", altTextAlign: "right" }
   ]
 };
 
@@ -1317,6 +1363,7 @@ function canvasPalette(ctx) {
 var Element = class {
   gamepad;
   id;
+  alias;
   x;
   y;
   alignX;
@@ -1330,12 +1377,14 @@ var Element = class {
   constructor(opts, gamepad2) {
     let _opts = Object.assign({
       id: null,
+      alias: null,
       x: 0,
       y: 0,
       alignX: null,
       alignY: null
     }, opts);
     this.id = _opts.id;
+    this.alias = _opts.alias;
     this.x = _opts.x;
     this.y = _opts.y;
     this.alignX = _opts.alignX;
@@ -1348,7 +1397,7 @@ var Element = class {
   /* Used for initializing the element onto the stage */
   init() {
   }
-  /* Get the x-axis scaling factor (currently unused, only the y scaling factor is in use) */
+  /* Get the x-axis scaling factor */
   getScaleX(ctx) {
     return ctx.canvas.width / 100;
   }
@@ -1356,9 +1405,22 @@ var Element = class {
   getScaleY(ctx) {
     return ctx.canvas.height / 100;
   }
+  /*
+   * The control scale. Buttons are sized and horizontally placed from ONE
+   * factor, so it has to be the smaller of the two axes: using height alone
+   * (the original behaviour) made every control 20% of the canvas HEIGHT and
+   * pushed the left/right clusters past the edges on a tall phone - 170px
+   * circles on a 390px-wide screen, three of them across.
+   *
+   * min() keeps the layout intact on any aspect ratio: landscape is still
+   * driven by height, portrait is now constrained by width.
+   */
+  getScale(ctx) {
+    return Math.min(this.getScaleX(ctx), this.getScaleY(ctx));
+  }
   /* Get the canvas x position of this element, adjusted from the virtual canvas coordinates */
   getX(ctx) {
-    let x = this.x * this.getScaleY(ctx);
+    let x = this.x * this.getScale(ctx);
     if (this.alignX === "center") {
       x = ctx.canvas.width / 2 + x;
     }
@@ -1369,7 +1431,7 @@ var Element = class {
   }
   /* Get the canvas y position of this element, adjusted from the virtual canvas coordinates */
   getY(ctx) {
-    let y = this.y * this.getScaleY(ctx);
+    let y = this.y * this.getScale(ctx);
     if (this.alignY === "center") {
       y = ctx.canvas.height / 2 + y;
     }
@@ -1391,7 +1453,7 @@ var Square = class extends Element {
   draw(ctx) {
     this.path = new Path2D();
     const p = canvasPalette(ctx);
-    let w = this.getScaleY(ctx) * 20 * this.scale;
+    let w = this.getScale(ctx) * 20 * this.scale;
     this.path.rect(this.getX(ctx) - w / 2, this.getY(ctx) - w / 2, w, w);
     ctx.fillStyle = p.idle;
     ctx.fill(this.path);
@@ -1455,7 +1517,7 @@ var GamepadButton = class extends TouchElement {
     this.path = new Path2D();
     const p = canvasPalette(ctx);
     const press = this.isActive ? 1 : 0;
-    const r = this.getScaleY(ctx) * 10 * this.scale * (1 - 0.07 * press);
+    const r = this.getScale(ctx) * 10 * this.scale * (1 - 0.07 * press);
     if (this.shape === "round") {
       this.path.arc(this.getX(ctx), this.getY(ctx), r, 0, 4 * Math.PI, true);
     } else if (this.shape === "square") {
@@ -1471,12 +1533,21 @@ var GamepadButton = class extends TouchElement {
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = press ? p.active : p.idleStroke;
     ctx.stroke(this.path);
-    ctx.font = `500 ${Math.max(14, Math.floor(r * 0.9))}px 'Kufam', monospace`;
+    const alias = this.alias || this.id;
+    const faceSize = Math.max(14, Math.floor(r * 0.9));
+    const useAlias = this.alias && this.gamepad.showAliases !== false;
+    const showLetter = useAlias && this.gamepad.showProtocolLetter;
+    ctx.font = `500 ${faceSize}px 'Kufam', monospace`;
     ctx.textBaseline = "middle";
     ctx.textAlign = "center";
     ctx.fillStyle = p.label;
-    ctx.fillText(this.id, this.getX(ctx), this.getY(ctx));
-    if (this.altText !== null && this.gamepad.showAltText) {
+    ctx.fillText(useAlias ? alias : this.id, this.getX(ctx), this.getY(ctx) - (showLetter ? r * 0.16 : 0));
+    if (showLetter) {
+      ctx.font = `400 ${Math.max(9, Math.floor(r * 0.42))}px 'Kufam', monospace`;
+      ctx.fillStyle = p.alt;
+      ctx.fillText(this.id, this.getX(ctx), this.getY(ctx) + r * 0.42);
+    }
+    if (this.altText !== null && this.gamepad.showAltText && !showLetter) {
       ctx.beginPath();
       ctx.font = `400 ${Math.max(12, Math.floor(r * 0.45))}px 'Kufam', monospace`;
       ctx.textBaseline = "middle";
@@ -1619,7 +1690,7 @@ var GamepadJoystick = class extends TouchElement {
   draw(ctx) {
     this.cX = this.getX(ctx);
     this.cY = this.getY(ctx);
-    this.cR = this.getScaleY(ctx) * 25 * this.scale * (this.isActive ? 0.95 : 1);
+    this.cR = this.getScale(ctx) * 25 * this.scale * (this.isActive ? 0.95 : 1);
     const p = canvasPalette(ctx);
     this.path = new Path2D();
     this.path.arc(this.cX, this.cY, this.cR, 0, 4 * Math.PI, true);
@@ -1633,7 +1704,7 @@ var GamepadJoystick = class extends TouchElement {
     ctx.strokeStyle = p.idleStroke;
     ctx.stroke(this.path);
     ctx.beginPath();
-    ctx.arc(this.cX + this.mouseX, this.cY - this.mouseY, this.getScaleY(ctx) * 15 * this.scale, 0, 4 * Math.PI, true);
+    ctx.arc(this.cX + this.mouseX, this.cY - this.mouseY, this.getScale(ctx) * 15 * this.scale, 0, 4 * Math.PI, true);
     ctx.fillStyle = p.label;
     ctx.globalAlpha = 0.25;
     ctx.fill();
@@ -1661,6 +1732,11 @@ var Gamepad = class {
   registeredElements = [];
   showDebug = false;
   showAltText = true;
+  /* The micro:bit protocol letter stays visible under the alias by default
+   * (PLAN Q6): the screen means something without breaking the MakeCode map. */
+  showProtocolLetter = true;
+  /* Alias mode is the default; Raw hides the whole alias layer. */
+  showAliases = true;
   enableVibration = true;
   /* Multi-robot (PLAN §4.4): interactive=false makes this a display-only
    * gamepad - no touch/mouse/keyboard listeners, so a player canvas shows
@@ -2735,94 +2811,6 @@ function createExternalInput({ emit, setVisual, setStick, getBinding } = {}) {
   };
 }
 
-// src/js/ubitface.js
-var FACE_SIZE = 5;
-var IDLE_PATTERN = [
-  [1, 0, 0, 0, 1],
-  [1, 0, 0, 0, 1],
-  [0, 0, 1, 0, 0],
-  [0, 1, 0, 1, 0],
-  [0, 0, 0, 0, 0]
-];
-var PULSE_PATTERN = [
-  [0, 0, 1, 0, 0],
-  [0, 0, 1, 0, 0],
-  [0, 0, 1, 0, 0],
-  [0, 0, 1, 0, 0],
-  [0, 0, 1, 0, 0]
-];
-var STATE_PATTERN = {
-  disconnected: [
-    [0, 0, 0, 0, 0],
-    [0, 0, 0, 0, 0],
-    [0, 0, 0, 0, 0],
-    [0, 0, 0, 0, 0],
-    [1, 0, 0, 0, 0]
-  ],
-  connected: [
-    [0, 0, 0, 0, 0],
-    [0, 0, 0, 0, 0],
-    [0, 0, 0, 0, 0],
-    [1, 1, 0, 0, 0],
-    [1, 1, 0, 0, 0]
-  ]
-};
-function createUbitFace(document2) {
-  const root = document2.createElement("div");
-  root.className = "ubit-face idle";
-  const dots = [];
-  for (let i = 0; i < FACE_SIZE * FACE_SIZE; i++) {
-    const d = document2.createElement("span");
-    d.className = "ubit-dot";
-    root.appendChild(d);
-    dots.push(d);
-  }
-  let reducedMotion = false;
-  try {
-    reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  } catch (e) {
-  }
-  function applyPattern(pattern) {
-    for (let r = 0; r < FACE_SIZE; r++) {
-      for (let c = 0; c < FACE_SIZE; c++) {
-        const dot = dots[r * FACE_SIZE + c];
-        dot.classList.toggle("on", !!pattern[r][c]);
-      }
-    }
-  }
-  let pulseTimer = null;
-  const api = {
-    el: root,
-    /** Show the idle face (and breathing when motion allowed). */
-    idle() {
-      if (pulseTimer) {
-        clearTimeout(pulseTimer);
-        pulseTimer = null;
-      }
-      applyPattern(IDLE_PATTERN);
-      root.classList.add("idle");
-      dots.forEach((d, i) => d.classList.toggle("breathe", !reducedMotion && !!IDLE_PATTERN[Math.floor(i / FACE_SIZE)][i % FACE_SIZE]));
-    },
-    /** Flash a pulse pattern for ~180ms, then return to the base pattern. */
-    pulse() {
-      if (reducedMotion) {
-        return;
-      }
-      applyPattern(PULSE_PATTERN);
-      clearTimeout(pulseTimer);
-      pulseTimer = setTimeout(() => api.showState(api._state || "disconnected"), 180);
-    },
-    /** Set the connection-state pattern. */
-    showState(state3) {
-      api._state = state3;
-      root.classList.remove("idle");
-      applyPattern(STATE_PATTERN[state3] || STATE_PATTERN.disconnected);
-    }
-  };
-  api.idle();
-  return api;
-}
-
 // src/js/shell.js
 var ONBOARD_KEY = "onboardingDone";
 var THEME_KEY = "themeMode";
@@ -2874,11 +2862,28 @@ function setThemeMode(mode) {
   } catch (e) {
   }
 }
+var PALETTE_KEY = "themePalette";
+var PALETTES = ["mono", "strict", "graphite"];
+function getPalette() {
+  try {
+    const v = localStorage.getItem(PALETTE_KEY);
+    return PALETTES.includes(v) ? v : "mono";
+  } catch (e) {
+    return "mono";
+  }
+}
+function setPalette(palette) {
+  try {
+    localStorage.setItem(PALETTE_KEY, palette);
+  } catch (e) {
+  }
+}
 function initShell(deps) {
-  const { document: document2, face: face2 } = deps;
+  const { document: document2 } = deps;
   const media = matchMedia("(prefers-color-scheme: dark)");
   const applyTheme = () => {
     document2.documentElement.setAttribute("data-theme", effectiveTheme(getThemeMode(), media.matches));
+    document2.documentElement.setAttribute("data-palette", getPalette());
     document2.dispatchEvent(new CustomEvent("controller-bit:theme"));
   };
   applyTheme();
@@ -2898,6 +2903,17 @@ function initShell(deps) {
       applyTheme();
       for (const c of document2.querySelectorAll(".theme-chip")) {
         c.classList.toggle("on", c.dataset.mode === chip.dataset.mode);
+      }
+    });
+  }
+  const activePalette = getPalette();
+  for (const chip of document2.querySelectorAll(".palette-chip")) {
+    chip.classList.toggle("on", chip.dataset.palette === activePalette);
+    chip.addEventListener("click", () => {
+      setPalette(chip.dataset.palette);
+      applyTheme();
+      for (const c of document2.querySelectorAll(".palette-chip")) {
+        c.classList.toggle("on", c.dataset.palette === chip.dataset.palette);
       }
     });
   }
@@ -2934,9 +2950,64 @@ function initShell(deps) {
   });
 }
 
+// src/js/settings-nav.js
+var TOPICS = ["connection", "layout", "controls", "bindings", "appearance", "multi"];
+var DEFAULT_TOPIC = "connection";
+function normaliseTopic(id) {
+  return TOPICS.includes(id) ? id : DEFAULT_TOPIC;
+}
+function initSettingsNav(document2) {
+  const dialog = document2.querySelector(".settings-dialog");
+  if (!dialog) {
+    return null;
+  }
+  const buttons = Array.from(dialog.querySelectorAll(".settings-nav button[data-topic]"));
+  const panes = Array.from(dialog.querySelectorAll(".settings-section[data-topic]"));
+  if (!buttons.length || !panes.length) {
+    return null;
+  }
+  function show(topicId) {
+    const topic = normaliseTopic(topicId);
+    dialog.setAttribute("data-active-topic", topic);
+    document2.dispatchEvent(new CustomEvent("controller-bit:topic", { detail: topic }));
+    for (const btn of buttons) {
+      const on = btn.dataset.topic === topic;
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+      btn.setAttribute("tabindex", on ? "0" : "-1");
+    }
+    for (const pane of panes) {
+      pane.hidden = pane.dataset.topic !== topic;
+    }
+    return topic;
+  }
+  for (const btn of buttons) {
+    btn.addEventListener("click", () => show(btn.dataset.topic));
+    btn.addEventListener("keydown", (e) => {
+      const i = buttons.indexOf(btn);
+      let next = null;
+      if (e.key === "ArrowDown" || e.key === "ArrowRight") {
+        next = buttons[(i + 1) % buttons.length];
+      }
+      if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
+        next = buttons[(i - 1 + buttons.length) % buttons.length];
+      }
+      if (!next) {
+        return;
+      }
+      e.preventDefault();
+      show(next.dataset.topic);
+      next.focus();
+    });
+  }
+  show(dialog.getAttribute("data-active-topic") || DEFAULT_TOPIC);
+  return { show, topics: buttons.map((b) => b.dataset.topic) };
+}
+
 // src/js/multi-robot.js
 init_robot_manager();
 init_profiles();
+init_bindings();
 init_notification();
 var MODE_KEY = "multiRobotMode";
 var SLOTS_BACKUP_KEY = "multiRobotSavedSlots";
@@ -3006,10 +3077,6 @@ function renderCard(slot) {
   card.appendChild(titleRow);
   const body = el("div", "robot-card-body");
   const faceCol = el("div", "robot-card-mid");
-  const face2 = createUbitFace(document);
-  face2.el.classList.add("robot-face");
-  slot.faceInstance = face2;
-  faceCol.appendChild(face2.el);
   faceCol.appendChild(el(
     "span",
     "robot-controller-line",
@@ -3284,16 +3351,49 @@ function autoAssignPads() {
     assigning = false;
   }
 }
+function bindBindingsToActiveSlot() {
+  const target = () => {
+    const slots2 = allSlots();
+    return slots2.length ? slots2[0] : null;
+  };
+  const profileNameFor = (slot) => slot ? getProfileForSlot(slot.id) : null;
+  setProfileTarget({
+    getButtons: () => (getProfile(profileNameFor(target())) || {}).buttons || {},
+    getDirections: () => (getProfile(profileNameFor(target())) || {}).directions || {},
+    setButton: (controlId, physicalIdx) => {
+      const slot = target();
+      const name = profileNameFor(slot);
+      const prof = getProfile(name);
+      if (!prof) {
+        return;
+      }
+      const buttons = Object.assign({}, prof.buttons);
+      for (const [idxStr, ctrl] of Object.entries(buttons)) {
+        if (ctrl === controlId && Number(idxStr) !== physicalIdx) {
+          delete buttons[idxStr];
+        }
+      }
+      buttons[String(physicalIdx)] = controlId;
+      saveProfile(name, Object.assign({}, prof, { buttons }));
+    },
+    label: () => {
+      const slot = target();
+      const name = profileNameFor(slot);
+      return slot && name ? slot.name + ' - profile "' + name + '"' : "no robot yet - add one above";
+    }
+  });
+}
 function initMultiRobot(singleUbit) {
   document.body.classList.add("multi-robot");
-  const ctrlSection = document.getElementById("section-controller");
-  if (ctrlSection) {
-    ctrlSection.style.display = "none";
+  const globalControls = document.getElementById("section-controls");
+  if (globalControls) {
+    globalControls.style.display = "none";
   }
   const playerSection = document.getElementById("multi-robot-players");
   if (playerSection) {
     playerSection.style.display = "block";
   }
+  bindBindingsToActiveSlot();
   syncBarHeight();
   addEventListener("resize", syncBarHeight);
   if (singleUbit && singleUbit.isConnected && singleUbit.isConnected()) {
@@ -3301,6 +3401,7 @@ function initMultiRobot(singleUbit) {
   } else {
     createSlot();
   }
+  bindBindingsToActiveSlot();
   setSampleHandler((slotId, sample) => {
     const slot = getSlot(slotId);
     if (!slot) {
@@ -3360,9 +3461,10 @@ function initMultiRobot(singleUbit) {
 }
 function teardownMultiRobot() {
   document.body.classList.remove("multi-robot");
-  const ctrlSection = document.getElementById("section-controller");
-  if (ctrlSection) {
-    ctrlSection.style.display = "";
+  setProfileTarget(null);
+  const globalControls = document.getElementById("section-controls");
+  if (globalControls) {
+    globalControls.style.display = "";
   }
   const playerSection = document.getElementById("multi-robot-players");
   if (playerSection) {
@@ -3469,16 +3571,25 @@ var gamepad = new Gamepad();
 window.gamepad = gamepad;
 var ubit = new uBitBLE();
 window.ubit = ubit;
-var face = createUbitFace(document);
-var statusFaceEl = document.getElementById("status-face");
-if (statusFaceEl) {
-  while (statusFaceEl.firstChild) {
-    statusFaceEl.removeChild(statusFaceEl.firstChild);
+var STATUS_LABELS = {
+  connected: "Connected",
+  disconnected: "Not connected",
+  unavailable: "No Bluetooth",
+  unknown: "Not connected"
+};
+function setStatus(state3) {
+  const dot = document.getElementById("status-dot");
+  if (dot) {
+    dot.setAttribute("data-state", state3);
   }
-  statusFaceEl.replaceWith(face.el);
-  face.el.id = "status-face";
+  const label = document.getElementById("status-label");
+  if (label) {
+    label.textContent = STATUS_LABELS[state3] || STATUS_LABELS.unknown;
+  }
 }
-initShell({ document, face });
+setStatus(navigator.bluetooth ? "unknown" : "unavailable");
+initShell({ document });
+initSettingsNav(document);
 var _a2;
 if (isMultiRobotMode()) {
   initMultiRobot(ubit);
@@ -3522,6 +3633,28 @@ if (localStorage.getItem("showAltText") === null) {
 }
 gamepad.showAltText = localStorage.getItem("showAltText") == "true";
 document.querySelector(".settings-dialog #show-gamepad-alt-text").checked = localStorage.getItem("showAltText") == "true";
+{
+  const sel = document.querySelector(".settings-dialog #control-labels");
+  const apply = (mode) => {
+    const raw = mode === "raw";
+    gamepad.showProtocolLetter = !raw;
+    gamepad.showAliases = !raw;
+    invalidatePalette();
+    gamepad.stage.scheduleFrame();
+  };
+  if (sel) {
+    sel.addEventListener("change", (v) => {
+      apply(v.target.value);
+      localStorage.setItem("controlLabels", v.target.value);
+    });
+    if (localStorage.getItem("controlLabels") === null) {
+      localStorage.setItem("controlLabels", "alias");
+    }
+    const stored = localStorage.getItem("controlLabels") === "raw" ? "raw" : "alias";
+    sel.value = stored;
+    apply(stored);
+  }
+}
 document.querySelector(".settings-dialog #enable-haptic").addEventListener("change", (v) => {
   gamepad.enableVibration = v.target.checked;
   localStorage.setItem("enableHaptic", v.target.checked);
@@ -3594,9 +3727,6 @@ function sendControlEvent(controlId, action) {
   const code = CONTROL_CODES[controlId];
   if (!code) {
     return;
-  }
-  if (action === "touchstart") {
-    face.pulse();
   }
   if (ubit.isConnected()) {
     ubit.sendEvent(
@@ -3684,7 +3814,7 @@ addEventListener("gamepaddisconnected", () => {
 });
 ubit.onConnect(() => {
   document.body.classList.add("connected");
-  face.showState("connected");
+  setStatus("connected");
   for (const controlId of wireHeld) {
     const code = CONTROL_CODES[controlId];
     if (code) {
@@ -3697,7 +3827,7 @@ ubit.onConnect(() => {
 });
 ubit.onDisconnect(() => {
   document.body.classList.remove("connected");
-  face.showState("disconnected");
+  setStatus("disconnected");
 });
 var stickStates = /* @__PURE__ */ new Map();
 function stickStateFor(id) {
@@ -3837,13 +3967,19 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
     };
     const render = () => {
       table.innerHTML = "";
+      const targetEl = document.getElementById("bindings-target");
+      if (targetEl) {
+        const label = getProfileTargetLabel();
+        targetEl.textContent = label ? `Editing: ${label}` : "";
+        targetEl.hidden = !label;
+      }
       for (const controlId of CONTROL_IDS) {
         const tr = document.createElement("tr");
         const tdControl = document.createElement("td");
-        tdControl.textContent = `micro:bit ${controlId}`;
+        tdControl.textContent = controlLabel(controlId);
         tr.appendChild(tdControl);
         const tdPhysical = document.createElement("td");
-        const physical = getButtonForControl(controlId);
+        const physical = getEditableButtonForControl(controlId);
         tdPhysical.textContent = physical === null ? "(unbound)" : physicalLabel(physical);
         if (capturingRow === controlId) {
           tdPhysical.textContent = "press a pad button\u2026";
@@ -3857,7 +3993,7 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
         btn.addEventListener("click", () => {
           capturingRow = controlId;
           externalInput.beginCapture((idx) => {
-            setButtonBinding(controlId, idx);
+            setEditableButtonBinding(controlId, idx);
             capturingRow = null;
             render();
           });
@@ -3870,6 +4006,11 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
     };
     render();
     onChange(() => render());
+    document.addEventListener("controller-bit:topic", (e) => {
+      if (e.detail === "bindings") {
+        render();
+      }
+    });
     const resetBtn = document.querySelector(".settings-dialog #remap-reset");
     if (resetBtn) {
       resetBtn.addEventListener("click", () => {
@@ -3896,7 +4037,8 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
         for (const controlId of CONTROL_IDS) {
           const chip = document.createElement("button");
           chip.type = "button";
-          chip.textContent = controlId;
+          chip.textContent = ALIAS_BY_CONTROL[controlId] || controlId;
+          chip.title = `micro:bit ${controlId}`;
           chip.classList.add("dir-chip");
           if (active.includes(controlId)) {
             chip.classList.add("on");

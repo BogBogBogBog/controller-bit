@@ -22,7 +22,7 @@
 
         <div class="app-info">
             <h1>CONTROLLER-BIT gamepad</h1>
-            <span class="version">2.5.6</span>
+            <span class="version">2.6.3</span>
         </div>
 
         <button title="Show settings dialog" class="settings-button" id="btn_show_settings">
@@ -56,10 +56,19 @@
                     <i class="fas fa-times" aria-hidden="true"></i>
                 </button>
             </div>
+            <div class="settings-body">
+            <nav class="settings-nav" role="tablist" aria-label="Settings topics">
+                <button type="button" role="tab" data-topic="connection">Connection</button>
+                <button type="button" role="tab" data-topic="layout">Layout</button>
+                <button type="button" role="tab" data-topic="controls">Controls</button>
+                <button type="button" role="tab" data-topic="bindings">Bindings</button>
+                <button type="button" role="tab" data-topic="appearance">Appearance</button>
+                <button type="button" role="tab" data-topic="multi">Multi-Robot</button>
+            </nav>
             <div class="content">
                 <form>
                     <!-- W8: Connection -->
-                    <div class="settings-section" id="section-connection">
+                    <div class="settings-section" id="section-connection" data-topic="connection">
                         <h2 class="settings-section-title">Connection</h2>
                         <p class="remap-hint">Pair your micro:bit, or see connection help.</p>
                         <label class="form-control form-cb" for="enable-haptic">
@@ -73,7 +82,7 @@
                     </div>
 
                     <!-- W8: Layout -->
-                    <div class="settings-section" id="section-layout">
+                    <div class="settings-section" id="section-layout" data-topic="layout">
                         <h2 class="settings-section-title">Layout</h2>
                         <label class="form-control" for="layout">
                             Gamepad layout
@@ -82,6 +91,13 @@
                                 <option value="2">DPad + DPad</option>
                                 <option value="4">Joystick + Buttons (1/2/3/4)</option>
                                 <option value="9">Joystick + Joystick (advanced micro:bit code)</option>
+                            </select>
+                        </label>
+                        <label class="form-control" for="control-labels">
+                            Button labels
+                            <select name="control-labels" id="control-labels">
+                                <option value="alias">Alias (▲ ▼ ◀ ▶ / C D E F)</option>
+                                <option value="raw">Raw protocol (A B C D / 1 2 3 4)</option>
                             </select>
                         </label>
                         <label class="form-control form-cb" for="show-gamepad-alt-text">
@@ -96,8 +112,9 @@
                     </div>
 
                     <!-- W8: Controller -->
-                    <div class="settings-section" id="section-controller">
-                        <h2 class="settings-section-title">Controller</h2>
+                    <!-- Controls: the pad itself (was half of "Controller") -->
+                    <div class="settings-section" id="section-controls" data-topic="controls">
+                        <h2 class="settings-section-title">Controls</h2>
                         <ul id="controller-list" class="controller-list">
                             <li>No controller detected. Press a button on your controller.</li>
                         </ul>
@@ -116,7 +133,12 @@
                             Stick deadzone: <span id="controller-deadzone-value">30%</span>
                             <input type="range" name="controller-deadzone" id="controller-deadzone" min="5" max="50" step="1" value="30">
                         </label>
+                    </div>
 
+                    <!-- Bindings: which pad button sends which micro:bit button -->
+                    <div class="settings-section" id="section-controller" data-topic="bindings">
+                        <h2 class="settings-section-title">Bindings</h2>
+                        <p class="remap-hint" id="bindings-target"></p>
                         <p class="remap-hint">Tap Rebind next to a micro:bit button, then press the controller button that should send it.</p>
                         <table class="remap-table" id="remap-table"></table>
                         <button type="button" id="remap-reset" class="remap-reset">Reset mapping</button>
@@ -126,17 +148,23 @@
                     </div>
 
                     <!-- W8: Appearance -->
-                    <div class="settings-section" id="section-appearance">
+                    <div class="settings-section" id="section-appearance" data-topic="appearance">
                         <h2 class="settings-section-title">Appearance</h2>
                         <div class="theme-chips">
                             <button type="button" class="theme-chip" data-mode="auto">Auto</button>
                             <button type="button" class="theme-chip" data-mode="light">Light</button>
                             <button type="button" class="theme-chip" data-mode="dark">Dark</button>
                         </div>
+                        <!-- palette is a separate axis from light/dark -->
+                        <div class="palette-chips">
+                            <button type="button" class="palette-chip" data-palette="mono">Mono</button>
+                            <button type="button" class="palette-chip" data-palette="strict">Strict</button>
+                            <button type="button" class="palette-chip" data-palette="graphite">Graphite</button>
+                        </div>
                     </div>
 
                     <!-- 2.2.0: Multi-Robot Mode (PLAN §4.7/§2.10) -->
-                    <div class="settings-section" id="section-multi-robot">
+                    <div class="settings-section" id="section-multi-robot" data-topic="multi">
                         <h2 class="settings-section-title">Multi-Robot</h2>
                         <label class="form-control form-cb" for="enable-multi-robot">
                             <input type="checkbox" name="enable-multi-robot" id="enable-multi-robot">
@@ -146,6 +174,7 @@
                         <div id="multi-robot-players" class="multi-robot-players"></div>
                     </div>
                 </form>
+            </div>
             </div>
         </div>
 
@@ -185,7 +214,8 @@
         <div class="button-states"><pre></pre></div>
 
         <div class="statusline">
-            <div class="ubit-face" id="status-face" aria-hidden="true"></div>
+            <span class="status-dot" id="status-dot" data-state="unknown" aria-hidden="true"></span>
+            <span class="status-label" id="status-label">Not connected</span>
             <span class="statusline-item connection">
                 <i class="fab fa-bluetooth-b" aria-hidden="true"></i>
             </span>
