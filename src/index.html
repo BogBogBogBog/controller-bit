@@ -93,6 +93,13 @@
                                 <option value="9">Joystick + Joystick (advanced micro:bit code)</option>
                             </select>
                         </label>
+                        <label class="form-control" for="control-labels">
+                            Button labels
+                            <select name="control-labels" id="control-labels">
+                                <option value="alias">Alias (▲ ▼ ◀ ▶ / C D E F)</option>
+                                <option value="raw">Raw protocol (A B C D / 1 2 3 4)</option>
+                            </select>
+                        </label>
                         <label class="form-control form-cb" for="show-gamepad-alt-text">
                             <input type="checkbox" name="show-gamepad-alt-text" id="show-gamepad-alt-text">
                             Show gamepad keybindings
@@ -131,6 +138,7 @@
                     <!-- Bindings: which pad button sends which micro:bit button -->
                     <div class="settings-section" id="section-controller" data-topic="bindings">
                         <h2 class="settings-section-title">Bindings</h2>
+                        <p class="remap-hint" id="bindings-target"></p>
                         <p class="remap-hint">Tap Rebind next to a micro:bit button, then press the controller button that should send it.</p>
                         <table class="remap-table" id="remap-table"></table>
                         <button type="button" id="remap-reset" class="remap-reset">Reset mapping</button>

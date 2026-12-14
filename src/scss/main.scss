@@ -24,7 +24,7 @@ body {
      * read as three lines of the same text (detector: flat-type-hierarchy).
      * 18px gives a clear step without crowding the 44px settings button. */
     h1 {
-        font-size: 18px;
+        font-size: var(--text-lg);
         margin: 0;
         color: var(--fg-z1);
         font-weight: 500;
@@ -34,7 +34,7 @@ body {
      * "which build am I actually running?" */
     .version {
         display: block;
-        font-size: 12px;
+        font-size: var(--text-sm);
         font-weight: 600;
         color: var(--accent);
         letter-spacing: 0.02em;
@@ -66,17 +66,17 @@ button:active {
 .button-center {
     position: absolute;
     display: none;
-    margin-top: 4px;
+    margin-top: var(--space-1);
     border: 1px solid var(--hairline);
-    border-radius: 10px;
+    border-radius: var(--radius-md);
     background-color: var(--bg-z1);
     color: var(--fg-z1);
-    padding: 10px 16px;
+    padding: var(--space-3) 16px;
     min-width: 148px;
     height: 44px;
     left: calc(50% - 74px);
     font-weight: 500;
-    font-size: 15px;
+    font-size: var(--text-md);
     z-index: 10;
     transition: background-color var(--t-fast) var(--ease),
                 color var(--t-fast) var(--ease),
@@ -109,7 +109,7 @@ button:active {
     background-color: var(--bg-z1);
     border: 1px solid var(--hairline);
     color: var(--fg-z1);
-    border-radius: 10px;
+    border-radius: var(--radius-md);
     width: 44px;
     height: 44px;
     top: 8px;
@@ -133,9 +133,9 @@ button:active {
     text-align: center;
     background-color: var(--bg-glass);
     border: 1px solid var(--hairline);
-    border-radius: 12px;
+    border-radius: var(--radius-md);
     padding: 0 10px;
-    font-size: 10px;
+    font-size: var(--text-xs);
     color: var(--fg-base);
     z-index: 5;
 
@@ -151,11 +151,11 @@ button:active {
     left: 50%;
     transform: translateX(-50%);
     z-index: 40;
-    border-radius: 12px;
-    padding: 8px 12px;
-    gap: 8px;
+    border-radius: var(--radius-md);
+    padding: var(--space-2) 12px;
+    gap: var(--space-2);
     align-items: center;
-    font-size: 12px;
+    font-size: var(--text-sm);
     color: var(--fg-z1);
 
     &.shown { display: flex; }
@@ -164,8 +164,8 @@ button:active {
         background: var(--bg-z2);
         color: var(--fg-z1);
         border: 1px solid var(--hairline);
-        border-radius: 8px;
-        padding: 4px 8px;
+        border-radius: var(--radius-sm);
+        padding: var(--space-1) 8px;
         font-family: inherit;
     }
 }
@@ -177,9 +177,9 @@ body.editing #btn_show_settings { display: none; }
     display: grid;
     grid-template-columns: repeat(5, 6px);
     grid-auto-rows: 6px;
-    gap: 2px;
-    padding: 6px;
-    border-radius: 8px;
+    gap: var(--space-1);
+    padding: var(--space-2);
+    border-radius: var(--radius-sm);
     background-color: var(--bg-z2);
     border: 1px solid var(--hairline);
     flex: none;
@@ -187,7 +187,7 @@ body.editing #btn_show_settings { display: none; }
     .ubit-dot {
         width: 6px;
         height: 6px;
-        border-radius: 2px;
+        border-radius: var(--radius-sm);
         background-color: var(--idle-fill);
         transition: background-color var(--t-fast) var(--ease);
     }

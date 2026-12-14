@@ -157,6 +157,60 @@ function changed() {
     for (const cb of listeners) { cb(); }
 }
 
+/* ------------------------------------------------ profile-backed editing */
+/*
+ * In single mode these tables edit the one global binding set (load()/save()).
+ * In Multi-Robot mode each robot owns a PROFILE, so the Bindings pane must edit
+ * the profile of whichever robot the user is configuring - otherwise the pane
+ * silently edits a global set nothing is reading, which is exactly the bug the
+ * user reported as "bindings disappear in multi mode".
+ *
+ * The delegation is a single optional hook rather than a second binding system:
+ * setProfileTarget(hooks) points the table helpers at a profile; setProfileTarget(null)
+ * restores single-mode behaviour. Runtime input never goes through here - the
+ * slots resolve their own profiles via external-input - so this only affects
+ * what the settings pane reads and writes.
+ */
+let profileTarget = null;
+
+/**
+ * @param {{getButtons:Function, setButton:Function, getDirections:Function,
+ *          setDirections:Function, label:()=>string}|null} hooks
+ */
+export function setProfileTarget(hooks) {
+    profileTarget = hooks;
+    changed();
+}
+
+export function getProfileTargetLabel() {
+    return profileTarget && typeof profileTarget.label === "function" ? profileTarget.label() : null;
+}
+
+/** The button map the settings pane should display. */
+export function getEditableButtonMap() {
+    return profileTarget ? Object.assign({}, profileTarget.getButtons()) : getButtonMap();
+}
+
+/** Which physical index currently drives `controlId`, in the editable target. */
+export function getEditableButtonForControl(controlId) {
+    const buttons = profileTarget ? profileTarget.getButtons() : load().buttons;
+    for (const [idxStr, ctrl] of Object.entries(buttons)) {
+        if (ctrl === controlId) { return Number(idxStr); }
+    }
+    return null;
+}
+
+/** Bind a control in whichever set the pane is editing. */
+export function setEditableButtonBinding(controlId, physicalIdx) {
+    if (!CONTROL_CODES.hasOwnProperty(controlId)) { return; }
+    if (profileTarget) {
+        profileTarget.setButton(controlId, physicalIdx);
+        changed();
+        return;
+    }
+    setButtonBinding(controlId, physicalIdx);
+}
+
 /* -------------------------------------------------------------------- api */
 
 /** Copy of the physical->control map. Keys are physical index strings. */

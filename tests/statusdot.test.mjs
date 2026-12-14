@@ -51,13 +51,37 @@ test("DOT4: the status line no longer renders a face", async () => {
         "#status-face markup survived");
 });
 
-test("DOT5 (regression): multi-robot cards still render their face", async () => {
+test("DOT5: multi-robot cards use the status dot, not the 5x5 face", async () => {
+    /* Contract changed in v2.6.2 on the user's request: the card's decorative
+     * face is gone. The card keeps its own .robot-dot lamp in the title row, so
+     * "am I connected" is one shape across the whole app. */
     const { document } = await boot({ storage: { multiRobotMode: "true" } });
     await wait(250);
     const card = document.querySelector(".robot-card");
     assert.ok(card, "multi mode rendered no robot card");
-    assert.ok(card.querySelector(".ubit-face, .robot-face"),
-        "robot cards lost their face - ubitface.js still has this consumer");
+
+    assert.equal(card.querySelector(".ubit-face, .robot-face"), null,
+        "robot cards still render the 5x5 face - it was removed in v2.6.2");
+    assert.ok(card.querySelector(".robot-dot"),
+        "robot cards lost their connection lamp entirely");
+});
+
+test("DOT6: createUbitFace has no remaining consumers", async () => {
+    /* Deleting the usage without deleting the module invites it back. If this
+     * fails, something re-imported it and the face is quietly returning. */
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const { ROOT } = await import("./helpers/harness.mjs");
+    const offenders = [];
+    for (const f of fs.readdirSync(path.join(ROOT, "src", "js"))) {
+        if (!f.endsWith(".js") || f === "ubitface.js") { continue; }
+        const src = fs.readFileSync(path.join(ROOT, "src", "js", f), "utf8");
+        if (src.includes("createUbitFace")) { offenders.push(f); }
+    }
+    /* smoke.test.mjs still imports the module directly to test the face's own
+     * pure functions - that is fine; this guards the APP, not the unit test. */
+    assert.deepEqual(offenders, [],
+        `these modules still create a face: ${offenders.join(", ")}`);
 });
 
 /* the app leaves its GATT/UART intervals running - force-exit like the others */

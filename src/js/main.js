@@ -1,7 +1,7 @@
 import { uBitBLE, MESEvents } from "./uBit.js";
 import { notif_alert, notif_warn, notif_info, notif_success } from './notification.js';
 import { Gamepad, invalidatePalette } from './gamepad.js';
-import { CONTROL_CODES, CONTROL_IDS, getButtonMap, setButtonBinding, getButtonForControl,
+import { CONTROL_CODES, CONTROL_IDS, getEditableButtonMap, setEditableButtonBinding, getEditableButtonForControl, getProfileTargetLabel,
          getDirectionControls, setDirectionControls, resetBindings, onChange as onChangeBindings,
          physicalLabel, sectorLabel } from './bindings.js';
 import * as controller from './controller.js';
@@ -152,6 +152,30 @@ document.querySelector(".settings-dialog #show-gamepad-alt-text").addEventListen
 if (localStorage.getItem("showAltText") === null) { localStorage.setItem("showAltText", false); }
 gamepad.showAltText = localStorage.getItem("showAltText") == "true";
 document.querySelector(".settings-dialog #show-gamepad-alt-text").checked = localStorage.getItem("showAltText") == "true";
+
+/* Button-label mode: Alias (arrows / C-D-E-F) or Raw (protocol A-B-C-D / 1-2-3-4).
+ * Raw hides the small protocol letter, because in that mode it would be the
+ * same string twice. Persisted exactly like the toggles below. */
+{
+    const sel = document.querySelector(".settings-dialog #control-labels");
+    const apply = (mode) => {
+        const raw = mode === "raw";
+        gamepad.showProtocolLetter = !raw;
+        gamepad.showAliases = !raw;
+        invalidatePalette();
+        gamepad.stage.scheduleFrame();
+    };
+    if (sel) {
+        sel.addEventListener("change", (v) => {
+            apply(v.target.value);
+            localStorage.setItem("controlLabels", v.target.value);
+        });
+        if (localStorage.getItem("controlLabels") === null) { localStorage.setItem("controlLabels", "alias"); }
+        const stored = localStorage.getItem("controlLabels") === "raw" ? "raw" : "alias";
+        sel.value = stored;
+        apply(stored);
+    }
+}
 
 /* Setup storage for toggling vibration/haptic feedback */
 document.querySelector(".settings-dialog #enable-haptic").addEventListener("change", (v) => {
@@ -530,7 +554,15 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
 
         const render = () => {
             table.innerHTML = "";
-            for (const controlId of CONTROL_IDS) {
+            /* Whose bindings am I editing? In multi-robot mode each robot has
+             * its own profile, so say which one instead of leaving the user to
+             * guess (they reported the pane vanishing with no explanation). */
+            const targetEl = document.getElementById("bindings-target");
+            if (targetEl) {
+                const label = getProfileTargetLabel();
+                targetEl.textContent = label ? `Editing: ${label}` : "";
+                targetEl.hidden = !label;
+            }            for (const controlId of CONTROL_IDS) {
                 const tr = document.createElement("tr");
 
                 const tdControl = document.createElement("td");
@@ -538,7 +570,7 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
                 tr.appendChild(tdControl);
 
                 const tdPhysical = document.createElement("td");
-                const physical = getButtonForControl(controlId);
+                const physical = getEditableButtonForControl(controlId);
                 tdPhysical.textContent = physical === null
                     ? "(unbound)"
                     : physicalLabel(physical);
@@ -555,7 +587,7 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
                 btn.addEventListener("click", () => {
                     capturingRow = controlId;
                     externalInput.beginCapture(idx => {
-                        setButtonBinding(controlId, idx);
+                        setEditableButtonBinding(controlId, idx);
                         capturingRow = null;
                         render();
                     });
@@ -569,6 +601,13 @@ document.querySelector(".settings-dialog form").addEventListener("submit", (e) =
         };
         render();
         onChangeBindings(() => render());
+
+        /* Switching to Bindings must refresh the "Editing: <profile>" line:
+         * that line depends on which robot is configured, which can change
+         * while the pane is closed. */
+        document.addEventListener("controller-bit:topic", (e) => {
+            if (e.detail === "bindings") { render(); }
+        });
 
         const resetBtn = document.querySelector(".settings-dialog #remap-reset");
         if (resetBtn) {

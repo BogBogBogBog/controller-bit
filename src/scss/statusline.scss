@@ -5,7 +5,7 @@
     left: 0;
     height: 44px;
     width: 100%;
-    font-size: 12px;
+    font-size: var(--text-sm);
     margin: 0;
     align-items: center;
     z-index: 20;
@@ -17,28 +17,28 @@
     border-top: 1px solid var(--hairline);
 
     i {
-        font-size: 14px;
-        margin-right: 5px;
+        font-size: var(--text-sm);
+        margin-right: var(--space-1);
     }
 
     &-item {
         display: none;
         align-items: flex-start;
-        margin-left: 5px;
-        margin-right: 5px;
-        font-size: 13px;
+        margin-left: var(--space-1);
+        margin-right: var(--space-1);
+        font-size: var(--text-sm);
         color: var(--fg-z1);
 
         .connected & { display: flex; }
     }
 
     &-item:first-child {
-        margin-left: 12px;
+        margin-left: var(--space-3);
         margin-left: calc(env(safe-area-inset-left) + 12px);
     }
 
     &-item:last-child {
-        margin-right: 12px;
+        margin-right: var(--space-3);
         margin-right: calc(env(safe-area-inset-right) + 12px);
     }
 }
@@ -49,9 +49,9 @@
     width: 10px;
     height: 10px;
     border-radius: 50%;
-    margin-left: 12px;
+    margin-left: var(--space-3);
     margin-left: calc(env(safe-area-inset-left) + 12px);
-    margin-right: 6px;
+    margin-right: var(--space-2);
     background-color: var(--fg-base); /* unknown + unavailable */
 
     &[data-state="connected"] { background-color: var(--success); }
@@ -59,7 +59,7 @@
 }
 
 .status-label {
-    font-size: 12px;
+    font-size: var(--text-sm);
     color: var(--fg-base);
 }
 
@@ -92,7 +92,7 @@
         height: 100%;
         width: 0;
         overflow: hidden;
-        margin-left: 5px;
+        margin-left: var(--space-1);
         margin-left: auto;
         transition: width var(--t-slow) var(--ease);
     }
@@ -102,15 +102,15 @@
     }
 
     &-content {
-        margin-left: 5px;
-        margin-right: 5px;
+        margin-left: var(--space-1);
+        margin-right: var(--space-1);
         width: 100%;
         overflow: hidden;
     }
 
     i {
-        margin-left: 5px;
-        margin-right: 5px;
+        margin-left: var(--space-1);
+        margin-right: var(--space-1);
     }
 
     i.alert   { color: var(--danger); }
@@ -143,33 +143,33 @@
     bottom: 110px;
     width: min(420px, calc(100% - 32px));
     z-index: 15;
-    border-radius: 16px;
-    padding: 16px;
+    border-radius: var(--radius-lg);
+    padding: var(--space-4);
     color: var(--fg-z1);
     text-align: center;
 
     /* heading vs its 13px body copy was a 1.23x step, just under the 1.25x
      * at which a size change reads as hierarchy rather than emphasis. */
-    h2 { font-size: 20px; margin: 0 0 6px 0; font-weight: 500; color: var(--fg-z2); }
-    p  { font-size: 13px; margin: 0 0 12px 0; color: var(--fg-base); }
+    h2 { font-size: var(--text-xl); margin: 0 0 6px 0; font-weight: 500; color: var(--fg-z2); }
+    p  { font-size: var(--text-sm); margin: 0 0 12px 0; color: var(--fg-base); }
     button {
         background-color: var(--accent);
         color: var(--accent-ink);
         border: none;
-        border-radius: 10px;
-        padding: 10px 20px;
-        font-size: 14px;
+        border-radius: var(--radius-md);
+        padding: var(--space-3) 20px;
+        font-size: var(--text-sm);
         font-family: inherit;
         font-weight: 500;
     }
     .helper-dismiss {
         display: block;
-        margin: 10px auto 0 auto;
+        margin: var(--space-3) auto 0 auto;
         background: none;
         border: none;
         color: var(--fg-base);
-        font-size: 12px;
-        padding: 4px 8px;
+        font-size: var(--text-sm);
+        padding: var(--space-1) 8px;
     }
 }
 body.disconnected-help:not(.connected) .helper-card { display: block; }

@@ -20,8 +20,10 @@ import { boot, makePad, names, wait } from "./helpers/harness.mjs";
 import { LAYOUTS } from "../src/js/layouts.js";
 import { controlLabel, ALIAS_BY_CONTROL } from "../src/js/bindings.js";
 
+/* v2.6.2: the four direction aliases became arrow glyphs (user request).
+ * The right cluster keeps its C/D/E/F aliases. */
 const EXPECTED = {
-    A: "Up", B: "Down", C: "Left", D: "Right",
+    A: "\u25B2", B: "\u25BC", C: "\u25C0", D: "\u25B6",
     "1": "C", "2": "D", "3": "E", "4": "F",
 };
 
@@ -40,7 +42,7 @@ test("ALIAS: the stage draws the alias, and the protocol letter is still on the 
     const gp = window.gamepad;
     const el = gp.registeredElements.find((e) => e.id === "A");
     assert.ok(el, "layout 1 should have an A button");
-    assert.equal(el.alias, "Up", "the A button must carry its alias");
+    assert.equal(el.alias, "\u25B2", "the A button must carry the up-arrow alias");
     assert.equal(gp.showProtocolLetter, true,
         "the protocol letter must stay visible (Q6), not be hidden by the alias");
 });

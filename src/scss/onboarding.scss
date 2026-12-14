@@ -16,25 +16,25 @@
 
     .onboarding-card {
         width: min(360px, calc(100% - 40px));
-        border-radius: 20px;
-        padding: 24px;
+        border-radius: var(--radius-lg);
+        padding: var(--space-5);
         text-align: center;
         color: var(--fg-z2);
 
-        .face-slot { display: flex; justify-content: center; margin-bottom: 16px; }
+        .face-slot { display: flex; justify-content: center; margin-bottom: var(--space-4); }
 
-        h2 { font-size: 22px; font-weight: 500; margin: 0 0 8px 0; }
-        p  { font-size: 14px; color: var(--fg-base); margin: 0 0 20px 0; line-height: 1.5; }
+        h2 { font-size: var(--text-xl); font-weight: 500; margin: 0 0 8px 0; }
+        p  { font-size: var(--text-sm); color: var(--fg-base); margin: 0 0 20px 0; line-height: 1.5; }
 
         .onboard-actions {
             display: flex;
-            gap: 10px;
+            gap: var(--space-3);
             justify-content: center;
         }
         button {
-            border-radius: 10px;
-            padding: 10px 18px;
-            font-size: 14px;
+            border-radius: var(--radius-md);
+            padding: var(--space-3) 18px;
+            font-size: var(--text-sm);
             font-family: inherit;
             font-weight: 500;
             border: 1px solid var(--hairline);
@@ -48,21 +48,21 @@
         }
         .onboard-skip {
             display: block;
-            margin: 14px auto 0 auto;
+            margin: var(--space-4) auto 0 auto;
             background: none;
             border: none;
             color: var(--fg-base);
-            font-size: 12px;
-            padding: 4px 8px;
+            font-size: var(--text-sm);
+            padding: var(--space-1) 8px;
         }
         .onboard-dots {
             display: flex;
-            gap: 6px;
+            gap: var(--space-2);
             justify-content: center;
-            margin-top: 16px;
+            margin-top: var(--space-4);
 
             span {
-                width: 6px; height: 6px; border-radius: 3px;
+                width: 6px; height: 6px; border-radius: var(--radius-sm);
                 background-color: var(--idle-fill);
                 transition: background-color var(--t-fast) var(--ease);
             }

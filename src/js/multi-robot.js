@@ -16,13 +16,14 @@ import {
     onSlotsChanged, adoptExistingConnection, autoReconnect, canAutoReconnect,
 } from "./robot-manager.js";
 import { Gamepad } from "./gamepad.js";
-import { createUbitFace } from "./ubitface.js";
 import { createExternalInput } from "./external-input.js";
 import * as controller from "./controller.js";
 import {
     listProfiles, getProfileForSlot, setProfileForSlot, deleteProfile,
+    getProfile, saveProfile,
     controlForButton, controlsForDirection,
-} from "./profiles.js";import {
+} from "./profiles.js";
+import * as bindings from "./bindings.js";import {
     getDeadzoneForSlot, setDeadzoneForSlot,
     getRumbleForSlot, setRumbleForSlot,
     getNintendoForSlot, setNintendoForSlot,
@@ -98,12 +99,12 @@ function renderCard(slot) {
     /* COMPACT two-column body (user screenshot: the card ate the screen) */
     const body = el("div", "robot-card-body");
 
-    /* column 1: face over the controller line */
+    /* column 1: the controller line only.
+     * The card already states its connection with the .robot-dot lamp in the
+     * title row, so the old 5x5 face here was pure decoration - and the status
+     * line answers the same question with one dot (v2.6.0), so the card does
+     * not need a second indicator either. */
     const faceCol = el("div", "robot-card-mid");
-    const face = createUbitFace(document);
-    face.el.classList.add("robot-face");
-    slot.faceInstance = face;
-    faceCol.appendChild(face.el);
     faceCol.appendChild(el("span", "robot-controller-line",
         slot.connected ? (slot.controllerIndex !== null ? `Controller ${slot.controllerIndex + 1}` : "No pad") : "—"));
     body.appendChild(faceCol);
@@ -428,15 +429,62 @@ function autoAssignPads() {
     }
 }
 
-export function initMultiRobot(singleUbit) {
-    document.body.classList.add("multi-robot");
-    /* hide the single-mode controller settings: they edit the global profile,
-     * which multi mode doesn't use (each player has their own) - keeping them
-     * visible confused the settings panel (user feedback) */
-    const ctrlSection = document.getElementById("section-controller");
-    if (ctrlSection) { ctrlSection.style.display = "none"; }
+/*
+ * Point the Bindings pane at the profile of the robot being configured.
+ *
+ * Called at init AND again once the first slot exists: the target resolves the
+ * slot lazily, so an early call renders "no robot" until a card is created.
+ */
+function bindBindingsToActiveSlot() {
+    const target = () => {
+        const slots = allSlots();
+        return slots.length ? slots[0] : null;
+    };
+    const profileNameFor = (slot) => (slot ? getProfileForSlot(slot.id) : null);
+    bindings.setProfileTarget({
+        getButtons: () => (getProfile(profileNameFor(target())) || {}).buttons || {},
+        getDirections: () => (getProfile(profileNameFor(target())) || {}).directions || {},
+        setButton: (controlId, physicalIdx) => {
+            const slot = target();
+            const name = profileNameFor(slot);
+            const prof = getProfile(name);
+            if (!prof) { return; }
+            const buttons = Object.assign({}, prof.buttons);
+            /* 1:1 - one physical button per control, like setButtonBinding */
+            for (const [idxStr, ctrl] of Object.entries(buttons)) {
+                if (ctrl === controlId && Number(idxStr) !== physicalIdx) { delete buttons[idxStr]; }
+            }
+            buttons[String(physicalIdx)] = controlId;
+            saveProfile(name, Object.assign({}, prof, { buttons }));
+        },
+        label: () => {
+            const slot = target();
+            const name = profileNameFor(slot);
+            /* Say what is actually true: with no robot there is nothing to
+             * edit yet, and a silent/blank line is what made the pane feel
+             * broken. */
+            return slot && name ? (slot.name + ' - profile "' + name + '"') : "no robot yet - add one above";
+        },
+    });
+}
+
+export function initMultiRobot(singleUbit) {    document.body.classList.add("multi-robot");
+    /* Hide the GLOBAL pad settings (deadzone, rumble, Nintendo swap): multi mode
+     * does not use them - each robot card carries its own controller picker and
+     * profile.
+     *
+     * IMPORTANT: this must NOT target #section-controller. The settings were
+     * split into topics in v2.6.0, and #section-controller is now the BINDINGS
+     * pane (the remap + direction tables). Bindings are still what the user
+     * edits in multi mode - one profile per robot - so hiding it made the whole
+     * pane vanish and left no way to rebind. */
+    const globalControls = document.getElementById("section-controls");
+    if (globalControls) { globalControls.style.display = "none"; }
     const playerSection = document.getElementById("multi-robot-players");
     if (playerSection) { playerSection.style.display = "block"; }
+    /* Bindings pane edits the SELECTED robot's profile, not a global set
+     * nothing reads in this mode (user: "bindings disappear in multi robot"). */
+    bindBindingsToActiveSlot();
     syncBarHeight();
     addEventListener("resize", syncBarHeight);
 
@@ -446,6 +494,11 @@ export function initMultiRobot(singleUbit) {
     } else {
         createSlot(); // always at least one card, ready to connect
     }
+
+    /* Slots exist only now, and the profile target resolves lazily from them -
+     * so tell the Bindings pane to re-read it. Without this the target line
+     * keeps the "no robot" text it rendered before the first card existed. */
+    bindBindingsToActiveSlot();
 
     /* per-slot sample routing (PLAN §4.5): every assigned pad feeds its slot */
     controller.setSampleHandler((slotId, sample) => {
@@ -515,9 +568,12 @@ export function initMultiRobot(singleUbit) {
 /** Toggle OFF: hide the multi UI, stop per-slot routing, keep connections (E11). */
 export function teardownMultiRobot() {
     document.body.classList.remove("multi-robot");
-    /* restore the single-mode controller settings section */
-    const ctrlSection = document.getElementById("section-controller");
-    if (ctrlSection) { ctrlSection.style.display = ""; }
+    /* hand the Bindings pane back to the global set */
+    bindings.setProfileTarget(null);
+    /* restore the global pad settings hidden by initMultiRobot - symmetric with
+     * what the init hid (#section-controls, NOT #section-controller/bindings) */
+    const globalControls = document.getElementById("section-controls");
+    if (globalControls) { globalControls.style.display = ""; }
     const playerSection = document.getElementById("multi-robot-players");
     if (playerSection) { playerSection.style.display = "none"; }
     document.documentElement.style.setProperty("--robot-bar-h", "0px");

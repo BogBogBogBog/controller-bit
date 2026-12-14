@@ -34,6 +34,9 @@ export function initSettingsNav(document) {
     function show(topicId) {
         const topic = normaliseTopic(topicId);
         dialog.setAttribute("data-active-topic", topic);
+        /* notify: panes that render lazily (the Bindings target line) need a
+         * chance to refresh when they become visible. */
+        document.dispatchEvent(new CustomEvent("controller-bit:topic", { detail: topic }));
         for (const btn of buttons) {
             const on = btn.dataset.topic === topic;
             btn.classList.toggle("on", on);

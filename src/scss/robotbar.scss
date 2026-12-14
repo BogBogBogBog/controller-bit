@@ -19,7 +19,7 @@
     top: 0;
     left: 0;
     right: 0;
-    padding: 10px 130px 10px 12px;
+    padding: var(--space-3) 130px 10px 12px;
     z-index: 30;
     justify-content: flex-end;
     pointer-events: none;              /* click-through except the button */
@@ -31,9 +31,9 @@ body.multi-robot .robot-bar .robot-add-btn { pointer-events: auto; }
     background: var(--accent);
     color: var(--accent-ink);
     border: none;
-    border-radius: 8px;
-    padding: 9px 18px;
-    font-size: 13px;
+    border-radius: var(--radius-sm);
+    padding: var(--space-2) 18px;
+    font-size: var(--text-sm);
     font-family: inherit;
     font-weight: 500;
     cursor: pointer;
@@ -59,7 +59,7 @@ body.multi-robot .robot-bar .robot-add-btn { pointer-events: auto; }
     /* horizontal strip: every card keeps its own column, never wraps */
     flex-flow: row nowrap;
     align-items: stretch;
-    gap: 16px;
+    gap: var(--space-4);
     padding: 0 24px;
     box-sizing: border-box;
 
@@ -74,7 +74,7 @@ body.multi-robot .robot-bar .robot-add-btn { pointer-events: auto; }
     &::-webkit-scrollbar-track { background: var(--bg-z1); }
     &::-webkit-scrollbar-thumb {
         background: var(--hairline);
-        border-radius: 6px;
+        border-radius: var(--radius-sm);
     }
 }
 body.multi-robot .robot-grid:not([hidden]) { display: flex; }
@@ -90,7 +90,9 @@ body.multi-robot .robot-grid:not([hidden]) { display: flex; }
     display: flex;
     align-items: stretch;
     justify-content: center;
-    padding: 56px 0 24px;
+    /* top gap clears the absolute app title / settings button above the strip;
+     * a positioning offset, not part of the spacing rhythm. */
+    padding: 56px 0 var(--space-5);
     box-sizing: border-box;
     background-color: transparent;
     /* no snap: plain scrolling like a normal page */
@@ -110,15 +112,15 @@ body.multi-robot .robot-grid:not([hidden]) { display: flex; }
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: var(--space-4);
     width: 100%;                       /* width comes from the cell column */
     height: 100%;
     max-height: 100%;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 20px;
+    padding: var(--space-5);
     box-sizing: border-box;
-    border-radius: 22px;
+    border-radius: var(--radius-lg);
 
     /* deeper surface + shadow = it floats above the page */
     background-color: var(--bg-z2);
@@ -131,7 +133,7 @@ body.multi-robot .robot-grid:not([hidden]) { display: flex; }
     &::-webkit-scrollbar { width: 6px; }
     &::-webkit-scrollbar-thumb {
         background: var(--hairline);
-        border-radius: 3px;
+        border-radius: var(--radius-sm);
     }
 }
 
@@ -145,12 +147,12 @@ body.multi-robot .robot-grid:not([hidden]) { display: flex; }
 .robot-card-title {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding-bottom: 12px;
+    gap: var(--space-3);
+    padding-bottom: var(--space-3);
     border-bottom: 1px solid var(--hairline);
 
     .robot-dot {
-        width: 10px; height: 10px; border-radius: 5px;
+        width: 10px; height: 10px; border-radius: var(--radius-sm);
         background-color: var(--fg-base);
         flex: 0 0 auto;
         &.on { background-color: var(--success); }
@@ -158,7 +160,7 @@ body.multi-robot .robot-grid:not([hidden]) { display: flex; }
     .robot-name {
         cursor: pointer;
         color: var(--fg-z1);
-        font-size: 18px;
+        font-size: var(--text-lg);
         font-weight: 600;
         letter-spacing: -0.01em;
     }
@@ -170,9 +172,9 @@ body.multi-robot .robot-grid:not([hidden]) { display: flex; }
     background: var(--bg-base);
     color: var(--fg-z1);
     border: 1px solid var(--hairline);
-    border-radius: 10px;
-    padding: 9px 16px;
-    font-size: 13px;
+    border-radius: var(--radius-md);
+    padding: var(--space-2) 16px;
+    font-size: var(--text-sm);
     font-family: inherit;
     cursor: pointer;
     transition: background-color var(--t-fast) var(--ease);
@@ -187,26 +189,32 @@ body.multi-robot .robot-grid:not([hidden]) { display: flex; }
 .robot-card-body {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: var(--space-4);
 }
 
 .robot-card-mid {
     display: flex;
     align-items: center;
-    gap: 14px;
-    padding: 4px 0;
+    gap: var(--space-4);
+    padding: var(--space-1) 0;
 
-    .robot-face { transform: scale(1.1); transform-origin: left center; }
+    /* reuse the status dot, but drop the statusline's safe-area inset: the card
+     * has its own grip, and the inset would push the dot off the card grid. */
+    .robot-dot {
+        flex: 0 0 auto;
+        margin-left: 0;
+        margin-right: 0;
+    }
     .robot-controller-line {
         color: var(--fg-z1);
-        font-size: 14px;
+        font-size: var(--text-sm);
     }
 }
 
 .robot-card-col {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: var(--space-3);
     min-width: 0;
 }
 
@@ -214,11 +222,11 @@ body.multi-robot .robot-grid:not([hidden]) { display: flex; }
 .robot-card-profile {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--space-3);
 
     .robot-card-label {
         color: var(--fg-base);
-        font-size: 13px;
+        font-size: var(--text-sm);
         white-space: nowrap;
         min-width: 58px;
     }
@@ -231,9 +239,9 @@ body.multi-robot .robot-grid:not([hidden]) { display: flex; }
     background: var(--bg-base);
     color: var(--fg-z1);
     border: 1px solid var(--hairline);
-    border-radius: 10px;
-    padding: 10px;
-    font-size: 14px;
+    border-radius: var(--radius-md);
+    padding: var(--space-3);
+    font-size: var(--text-sm);
     font-family: inherit;
     min-width: 0;
 }
@@ -242,14 +250,14 @@ body.multi-robot .robot-grid:not([hidden]) { display: flex; }
     width: 100%;
     color: var(--danger);
     background: transparent;
-    margin-top: 2px;
+    margin-top: var(--space-1);
 }
 
 /* --------------------------------------------------- pressed chips row */
 .robot-chips {
     display: grid;
     grid-template-columns: repeat(8, 1fr);
-    gap: 7px;
+    gap: var(--space-2);
 }
 
 .robot-chip {
@@ -257,12 +265,12 @@ body.multi-robot .robot-grid:not([hidden]) { display: flex; }
     align-items: center;
     justify-content: center;
     height: 46px;
-    font-size: 17px;
+    font-size: var(--text-lg);
     font-weight: 600;
     color: var(--fg-base);
     background-color: var(--bg-base);
     border: 1px solid var(--hairline);
-    border-radius: 10px;
+    border-radius: var(--radius-md);
     opacity: 0.55;
     transition: opacity var(--t-fast) var(--ease),
                 background-color var(--t-fast) var(--ease),
@@ -279,13 +287,13 @@ body.multi-robot .robot-grid:not([hidden]) { display: flex; }
 }
 
 .robot-stick-line {
-    font-size: 13px;
+    font-size: var(--text-sm);
     color: var(--fg-z1);
 }
 
 .robot-pressed {
     color: var(--accent);
-    font-size: 13px;
+    font-size: var(--text-sm);
     min-height: 16px;
 }
 
@@ -294,17 +302,17 @@ body.multi-robot .robot-grid:not([hidden]) { display: flex; }
     .robot-grid-cell { width: 46vw; }
 }
 @media (max-width: 760px) {
-    .robot-grid { padding: 0 12px; gap: 12px; }
+    .robot-grid { padding: 0 12px; gap: var(--space-3); }
     .robot-grid-cell {
         width: 88vw;
         min-width: 0;
         max-width: none;
     }
     .robot-card-full {
-        border-radius: 18px;
-        padding: 16px;
+        border-radius: var(--radius-lg);
+        padding: var(--space-4);
     }
-    .robot-chips { gap: 5px; }
-    .robot-chip { height: 42px; font-size: 16px; border-radius: 8px; }
-    .robot-name { font-size: 16px; }
+    .robot-chips { gap: var(--space-1); }
+    .robot-chip { height: 42px; font-size: var(--text-md); border-radius: var(--radius-sm); }
+    .robot-name { font-size: var(--text-md); }
 }

@@ -372,13 +372,17 @@ export class GamepadButton extends TouchElement {
          * Both are display only - the byte sent is unchanged (PLAN 5.2). */
         const alias = this.alias || this.id;
         const faceSize = Math.max(14, Math.floor(r * 0.9));
-        const showLetter = this.alias && this.gamepad.showProtocolLetter;
+        /* Raw mode shows the protocol letter alone; Alias mode shows the alias
+         * with the protocol letter small beneath it so the screen still maps to
+         * the firmware. */
+        const useAlias = this.alias && this.gamepad.showAliases !== false;
+        const showLetter = useAlias && this.gamepad.showProtocolLetter;
         ctx.font = `500 ${faceSize}px 'Kufam', monospace`;
         ctx.textBaseline = "middle";
         ctx.textAlign = "center";
         ctx.fillStyle = p.label;
         /* nudge the alias up only when the letter shares the face */
-        ctx.fillText(alias, this.getX(ctx), this.getY(ctx) - (showLetter ? r * 0.16 : 0));
+        ctx.fillText(useAlias ? alias : this.id, this.getX(ctx), this.getY(ctx) - (showLetter ? r * 0.16 : 0));
 
         if (showLetter) {
             ctx.font = `400 ${Math.max(9, Math.floor(r * 0.42))}px 'Kufam', monospace`;
@@ -589,6 +593,8 @@ export class Gamepad {
     /* The micro:bit protocol letter stays visible under the alias by default
      * (PLAN Q6): the screen means something without breaking the MakeCode map. */
     showProtocolLetter = true;
+    /* Alias mode is the default; Raw hides the whole alias layer. */
+    showAliases = true;
     enableVibration = true;
 
     /* Multi-robot (PLAN §4.4): interactive=false makes this a display-only

@@ -134,6 +134,32 @@
     --ease: cubic-bezier(0.2, 0, 0, 1);
     --t-fast: 120ms;
     --t-slow: 320ms;
+
+    /* ---------------------------------------------------------------- scales
+     * v2.6.2 consistency pass. Before this the sheet used thirteen spacing
+     * values (5,6,7,9,14 had no place in any scale), eight radii and eleven
+     * font sizes - which is why the surfaces read as separate pages stapled
+     * together rather than one product. These tokens are the whole system;
+     * anything not on a scale is a bug, not a nuance. */
+    --space-1: 4px;   /* hairline gaps, icon-to-label */
+    --space-2: 8px;   /* inside a control */
+    --space-3: 12px;  /* between related controls */
+    --space-4: 16px;  /* section padding */
+    --space-5: 24px;  /* between sections */
+    --space-6: 32px;  /* page gutters */
+
+    --radius-sm: 6px;   /* chips, small buttons */
+    --radius-md: 10px;  /* controls, cards */
+    --radius-lg: 16px;  /* dialogs, panels */
+    --radius-pill: 999px;
+
+    /* Type scale: 1.25 ratio, five steps. Body is 13px because the app is
+     * read at arm's length on a phone while holding a controller. */
+    --text-xs: 11px;
+    --text-sm: 13px;
+    --text-md: 15px;
+    --text-lg: 19px;
+    --text-xl: 24px;
 }
 
 $background-base: var(--bg-base);
