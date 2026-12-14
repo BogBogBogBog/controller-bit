@@ -145,3 +145,5 @@ probe-multi.mjs
 
 # Parallel agent worktrees (never committed)
 .worktrees/
+# design-review captures (local only)
+.impeccable/
