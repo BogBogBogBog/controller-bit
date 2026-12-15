@@ -20,7 +20,6 @@ const bindings = await import("../src/js/bindings.js");
 const controller = await import("../src/js/controller.js");
 const { createExternalInput } = await import("../src/js/external-input.js");
 const shell = await import("../src/js/shell.js");
-const { createUbitFace, IDLE_PATTERN, STATE_PATTERN } = await import("../src/js/ubitface.js");
 const editor = await import("../src/js/layouteditor.js");
 
 /* ------------------------------------------------------------ test 1-4: build */
@@ -282,33 +281,6 @@ test("portrait variants exist for layouts 1/2/4, none for 9 (edge E4)", () => {
     // layout 4 portrait keeps the joystick with the UART-safe id "stick"
     const stick = layouts.LAYOUTS_PORTRAIT["4"].find(r => r.kind === "joystick");
     assert.equal(stick.id, "stick");
-});
-
-test("ubitface: 25 dots, idle/pulse/state patterns, reduced-motion no-op pulse", () => {
-    const created = [];
-    const makeEl = (tag) => {
-        const el = { tag, className: "", children: [], style: {}, classList: { _s: new Set(), add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); }, toggle(c, on) { on ? this._s.add(c) : this._s.delete(c); }, contains(c) { return this._s.has(c); } } };
-        el.appendChild = (child) => { el.children.push(child); return child; };
-        el.replaceWith = () => {};
-        created.push(el);
-        return el;
-    };
-    const docStub = { createElement: makeEl };
-    // force reduced-motion path by patching matchMedia before module use:
-    const origMM = globalThis.matchMedia;
-    globalThis.matchMedia = () => ({ matches: true, addEventListener() {}, addListener() {} });
-    const face = createUbitFace(docStub);
-    globalThis.matchMedia = origMM;
-    const dots = created.filter(e => e.className === "ubit-dot");
-    assert.equal(dots.length, 25, "face must have 25 dots");
-    assert.ok(created.some(e => String(e.className).includes("ubit-face")), "face root missing");
-    // state patterns are 5x5 with expected dot counts
-    assert.equal(STATE_PATTERN.disconnected.flat().filter(Boolean).length, 1);
-    assert.equal(STATE_PATTERN.connected.flat().filter(Boolean).length, 4);
-    // reduced motion: pulse() must not throw
-    face.showState("connected");
-    face.pulse(); // no-op under reduced motion
-    assert.ok(true);
 });
 
 test("layout editor model: override round-trip, reset, corrupt storage, clamp", () => {

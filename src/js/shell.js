@@ -9,15 +9,15 @@ const THEME_KEY = "themeMode";
 export const ONBOARD_STEPS = [
     {
         title: "Meet controller-bit",
-        body: "A wireless gamepad for your micro:bit. Touch the controls, or pair a real controller.",
+        body: "A wireless remote for your micro:bit. Drive it with the on-screen controls, a real controller, or your keyboard.",
     },
     {
         title: "Bluetooth, one permission",
-        body: "Connecting needs Web Bluetooth. Chrome and Edge have it; on iPhone use the free Bluefy browser.",
+        body: "Needs Web Bluetooth. Chrome and Edge have it; on iPhone open this page in the free Bluefy browser.",
     },
     {
         title: "Connect and drive",
-        body: "Pick your micro:bit, then every button press is sent to it. You can remap everything in Settings.",
+        body: "Pick your micro:bit, then every press goes straight to it. Buttons show a readable name with the MakeCode letter beneath — remap any of it in Settings.",
     },
 ];
 

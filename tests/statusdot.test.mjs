@@ -66,22 +66,25 @@ test("DOT5: multi-robot cards use the status dot, not the 5x5 face", async () =>
         "robot cards lost their connection lamp entirely");
 });
 
-test("DOT6: createUbitFace has no remaining consumers", async () => {
-    /* Deleting the usage without deleting the module invites it back. If this
-     * fails, something re-imported it and the face is quietly returning. */
+test("DOT6: the 5x5 face module is gone for good", async () => {
+    /* It had zero consumers after v2.6.2 removed the status-line face and the
+     * card face; v2.7.0 deletes it. This fails if anyone re-adds the file or
+     * starts importing it again - the face quietly returning is the failure
+     * mode, because a decorative element with no data is what we removed. */
     const fs = await import("node:fs");
     const path = await import("node:path");
     const { ROOT } = await import("./helpers/harness.mjs");
+
+    assert.equal(fs.existsSync(path.join(ROOT, "src", "js", "ubitface.js")), false,
+        "ubitface.js is back - it was deleted in v2.7.0 as dead code");
+
     const offenders = [];
     for (const f of fs.readdirSync(path.join(ROOT, "src", "js"))) {
-        if (!f.endsWith(".js") || f === "ubitface.js") { continue; }
+        if (!f.endsWith(".js")) { continue; }
         const src = fs.readFileSync(path.join(ROOT, "src", "js", f), "utf8");
-        if (src.includes("createUbitFace")) { offenders.push(f); }
+        if (src.includes("createUbitFace") || src.includes("ubitface")) { offenders.push(f); }
     }
-    /* smoke.test.mjs still imports the module directly to test the face's own
-     * pure functions - that is fine; this guards the APP, not the unit test. */
-    assert.deepEqual(offenders, [],
-        `these modules still create a face: ${offenders.join(", ")}`);
+    assert.deepEqual(offenders, [], `these modules still reference the face: ${offenders.join(", ")}`);
 });
 
 /* the app leaves its GATT/UART intervals running - force-exit like the others */
