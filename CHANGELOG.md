@@ -3,6 +3,48 @@
 All notable changes to controller-bit. Versions follow semantic versioning;
 each shipped version also lands on GitHub Pages.
 
+## [2.7.0] - 2026-12-16 — Tier 1 complete: cleanup, profiles, robot feedback
+
+The first roadmap tier: finish what was already half-built rather than adding
+new surface area.
+
+### Added — the app can finally hear the robot
+- **Inbound UART is wired up.** `uBitBLE.onUartTx` existed, notifications were
+  started, and **nothing subscribed** — the app was write-only, so a micro:bit
+  whose MakeCode program had crashed looked identical to a healthy one. Silence
+  was the only signal, which is the same class of failure as the blank page and
+  the stranded UP event: no information where the user needed it.
+- Anything the firmware prints with `serial.writeLine()` now appears in the app.
+  `src/js/inbound.js` splits the byte stream into lines, tolerates a multi-byte
+  character split across packets, bounds a runaway write, and surfaces invalid
+  UTF-8 rather than dropping it — a garbled message from a crashing robot is
+  exactly when you want to see it.
+
+### Added — create and rename binding profiles
+- Multi-Robot mode could pick a profile and delete one but never **make** one;
+  the list was whatever migration produced. `createProfile()` and
+  `canCreateProfile()` added, kept separate from `saveProfile()` because that
+  one overwrites silently. `renameProfile()` existed and was never exposed.
+- The robot card gains **New** and **Rename** beside the profile select.
+
+### Changed
+- Robot-card pressed-state chips use the same aliases as the stage, so a user
+  watching a card light up sees the name they pressed rather than a second
+  vocabulary.
+
+### Removed
+- `src/js/ubitface.js` — zero consumers after 2.6.0 dropped the status-line face
+  and 2.6.2 the card face — plus its CSS (grid, dots, breathe animation,
+  keyframes) and its unit test.
+- Onboarding copy was two releases stale: it described an app with no themes,
+  no aliases and no multi-robot. Rewritten, and it now mentions keyboard input.
+
+### Test notes
+- 220 assertions, 44 files, all green.
+- Every new suite verified to fail without its change: cleanup 3/4 → 4/4,
+  profile CRUD 0/7 → 7/7, inbound 9/10 → 10/10 (the integration test catches a
+  missing subscription specifically).
+
 ## [2.6.4] - 2026-12-15 � number-pad aliases corrected
 
 ### Fixed

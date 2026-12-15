@@ -741,6 +741,19 @@ function saveProfile(name, data) {
   writeJSON(PROFILES_KEY, all);
   return true;
 }
+function createProfile(name) {
+  const clean = typeof name === "string" ? name.trim() : "";
+  if (!clean || clean.length > 40) {
+    return null;
+  }
+  const all = readJSON(PROFILES_KEY) || {};
+  if (Object.prototype.hasOwnProperty.call(all, clean)) {
+    return null;
+  }
+  all[clean] = blankProfile();
+  writeJSON(PROFILES_KEY, all);
+  return clean;
+}
 function deleteProfile(name) {
   migrateLegacy();
   const all = readJSON(PROFILES_KEY) || {};
@@ -763,6 +776,29 @@ function deleteProfile(name) {
   if (readJSON(ACTIVE_KEY) === name) {
     writeJSON(ACTIVE_KEY, DEFAULT_PROFILE_NAME);
   }
+  return true;
+}
+function renameProfile(oldName, newName) {
+  if (!oldName || !newName || oldName === newName) {
+    return false;
+  }
+  const all = readJSON(PROFILES_KEY) || {};
+  if (!all[oldName] || all[newName]) {
+    return false;
+  }
+  all[newName] = all[oldName];
+  delete all[oldName];
+  writeJSON(PROFILES_KEY, all);
+  if (readJSON(ACTIVE_KEY) === oldName) {
+    writeJSON(ACTIVE_KEY, newName);
+  }
+  const slots2 = readJSON(SLOT_KEY) || {};
+  for (const [slotId, prof] of Object.entries(slots2)) {
+    if (prof === oldName) {
+      slots2[slotId] = newName;
+    }
+  }
+  writeJSON(SLOT_KEY, slots2);
   return true;
 }
 function getActiveProfile() {
@@ -1020,6 +1056,64 @@ var init_robot_manager = __esm({
 // src/js/main.js
 init_uBit();
 init_notification();
+
+// src/js/inbound.js
+function cleanLine(raw) {
+  if (typeof raw !== "string") {
+    return "";
+  }
+  const oneLine = raw.replace(/[\r\n]+/g, " ").trim();
+  return oneLine.length > 160 ? `${oneLine.slice(0, 157)}...` : oneLine;
+}
+function createLineDecoder({ onLine, maxBufferedBytes = 4096 } = {}) {
+  let buf = new Uint8Array(0);
+  const decoder = new TextDecoder("utf-8", { fatal: false });
+  const flush = (bytes) => {
+    const text = decoder.decode(bytes);
+    for (const line of text.split("\n")) {
+      const clean = cleanLine(line);
+      if (clean && onLine) {
+        onLine(clean);
+      }
+    }
+  };
+  return {
+    push(bytes) {
+      if (!bytes || !bytes.length) {
+        return;
+      }
+      const next = new Uint8Array(buf.length + bytes.length);
+      next.set(buf, 0);
+      next.set(bytes, buf.length);
+      let cut = -1;
+      for (let i = next.length - 1; i >= 0; i--) {
+        if (next[i] === 10) {
+          cut = i;
+          break;
+        }
+      }
+      if (cut === -1) {
+        if (next.length > maxBufferedBytes) {
+          flush(next);
+          buf = new Uint8Array(0);
+          return;
+        }
+        buf = next;
+        return;
+      }
+      flush(next.subarray(0, cut + 1));
+      buf = next.subarray(cut + 1);
+    },
+    /** Deliver a trailing partial line (e.g. on disconnect). */
+    flush() {
+      if (buf.length) {
+        flush(buf);
+        buf = new Uint8Array(0);
+      }
+    },
+    pending: () => buf.length
+  };
+}
 
 // src/js/layouts.js
 var LAYOUTS = {
@@ -2817,15 +2911,15 @@ var THEME_KEY = "themeMode";
 var ONBOARD_STEPS = [
   {
     title: "Meet controller-bit",
-    body: "A wireless gamepad for your micro:bit. Touch the controls, or pair a real controller."
+    body: "A wireless remote for your micro:bit. Drive it with the on-screen controls, a real controller, or your keyboard."
   },
   {
     title: "Bluetooth, one permission",
-    body: "Connecting needs Web Bluetooth. Chrome and Edge have it; on iPhone use the free Bluefy browser."
+    body: "Needs Web Bluetooth. Chrome and Edge have it; on iPhone open this page in the free Bluefy browser."
   },
   {
     title: "Connect and drive",
-    body: "Pick your micro:bit, then every button press is sent to it. You can remap everything in Settings."
+    body: "Pick your micro:bit, then every press goes straight to it. Buttons show a readable name with the MakeCode letter beneath \u2014 remap any of it in Settings."
   }
 ];
 function onboardingSeen() {
@@ -3132,6 +3226,41 @@ function renderCard(slot) {
     notif_info(`${slot.name} now uses profile "${profSel.value}".`);
   });
   profileRow.appendChild(profSel);
+  const newBtn = el("button", "robot-profile-new", "New");
+  newBtn.type = "button";
+  newBtn.title = "Create a profile with default bindings";
+  newBtn.addEventListener("click", () => {
+    const name = window.prompt("Name for the new profile:", "Profile 2");
+    if (name === null) {
+      return;
+    }
+    const created = createProfile(name);
+    if (!created) {
+      notif_warn("That profile name is empty, too long, or already in use.");
+      return;
+    }
+    setProfileForSlot(slot.id, created);
+    notif_info(`${slot.name} now uses the new profile "${created}".`);
+    renderAll();
+  });
+  profileRow.appendChild(newBtn);
+  const renameBtn = el("button", "robot-profile-rename", "Rename");
+  renameBtn.type = "button";
+  renameBtn.title = "Rename this profile";
+  renameBtn.addEventListener("click", () => {
+    const current = profSel.value;
+    const name = window.prompt("New name for this profile:", current);
+    if (name === null || name.trim() === current) {
+      return;
+    }
+    if (renameProfile(current, name.trim())) {
+      notif_info(`Profile "${current}" renamed to "${name.trim()}".`);
+      renderAll();
+    } else {
+      notif_warn("That name is empty, already used, or invalid.");
+    }
+  });
+  profileRow.appendChild(renameBtn);
   const delBtn = el("button", "robot-profile-delete", "Delete");
   delBtn.type = "button";
   delBtn.title = "Delete this profile";
@@ -3170,8 +3299,9 @@ function renderGridCell(slot) {
   const chips = el("div", "robot-chips");
   slot.padButtons = {};
   for (const id of ["A", "B", "C", "D", "1", "2", "3", "4"]) {
-    const b = el("div", "robot-chip", id);
+    const b = el("div", "robot-chip", ALIAS_BY_CONTROL[id] || id);
     b.dataset.control = id;
+    b.title = `micro:bit ${id}`;
     chips.appendChild(b);
     slot.padButtons[id] = b;
   }
@@ -3570,6 +3700,14 @@ if (!navigator.bluetooth) {
 var gamepad = new Gamepad();
 window.gamepad = gamepad;
 var ubit = new uBitBLE();
+var robotAliveAt = 0;
+var robotLines = createLineDecoder({
+  onLine: (line) => {
+    robotAliveAt = Date.now();
+    notif_info(line);
+  }
+});
+ubit.onUartTx((bytes) => robotLines.push(Uint8Array.from(bytes)));
 window.ubit = ubit;
 var STATUS_LABELS = {
   connected: "Connected",
