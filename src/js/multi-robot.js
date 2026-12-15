@@ -253,12 +253,16 @@ function renderGridCell(slot) {
     slot.cardEl = card;
     cell.appendChild(card);
 
-    /* compact pressed-chips row (replaces the big button panel) */
+    /* compact pressed-chips row (replaces the big button panel).
+     * Labelled with the same alias the stage draws, so a user watching a card
+     * light up sees the name they pressed rather than a second vocabulary. The
+     * protocol letter stays in the title. */
     const chips = el("div", "robot-chips");
     slot.padButtons = {};
     for (const id of ["A", "B", "C", "D", "1", "2", "3", "4"]) {
-        const b = el("div", "robot-chip", id);
+        const b = el("div", "robot-chip", bindings.ALIAS_BY_CONTROL[id] || id);
         b.dataset.control = id;
+        b.title = `micro:bit ${id}`;
         chips.appendChild(b);
         slot.padButtons[id] = b;
     }

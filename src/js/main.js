@@ -1,5 +1,6 @@
 import { uBitBLE, MESEvents } from "./uBit.js";
 import { notif_alert, notif_warn, notif_info, notif_success } from './notification.js';
+import { createLineDecoder } from './inbound.js';
 import { Gamepad, invalidatePalette } from './gamepad.js';
 import { CONTROL_CODES, CONTROL_IDS, getEditableButtonMap, setEditableButtonBinding, getEditableButtonForControl, getProfileTargetLabel,
          getDirectionControls, setDirectionControls, resetBindings, onChange as onChangeBindings,
@@ -65,6 +66,19 @@ if (!navigator.bluetooth) {
 let gamepad = new Gamepad();
 window.gamepad = gamepad;
 let ubit = new uBitBLE();
+
+/* Inbound: the micro:bit's MakeCode program can print with serial.writeLine(),
+ * and until v2.7.0 nothing listened - the app was write-only, so a crashed
+ * robot looked identical to a healthy one. Surface what it says, and use any
+ * message as proof of life. */
+let robotAliveAt = 0;
+const robotLines = createLineDecoder({
+    onLine: (line) => {
+        robotAliveAt = Date.now();
+        notif_info(line);
+    },
+});
+ubit.onUartTx((bytes) => robotLines.push(Uint8Array.from(bytes)));
 window.ubit = ubit;
 
 /* Status dot (PLAN §5.3): one colour-coded circle replaces the status-line
