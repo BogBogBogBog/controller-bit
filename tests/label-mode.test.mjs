@@ -35,7 +35,7 @@ test("LABELS: the four direction buttons show arrow glyphs", () => {
 });
 
 test("LABELS: the right cluster keeps C D E F", () => {
-    const expected = { "1": "C", "2": "D", "3": "E", "4": "F" };
+    const expected = { "1": "D", "2": "E", "3": "F", "4": "C" };
     for (const el of LAYOUTS["1"]) {
         if (el.kind !== "button" || !expected[el.id]) { continue; }
         assert.equal(el.alias, expected[el.id], `button ${el.id} should read ${expected[el.id]}`);

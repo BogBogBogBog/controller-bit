@@ -22,7 +22,7 @@
  * A/1 up, B/2 down, C/3 left, D/4 right. Display only. */
 export const ALIAS_BY_CONTROL = {
     "A": "▲", "B": "▼", "C": "◀", "D": "▶",
-    "1": "C", "2": "D", "3": "E", "4": "F",
+    "1": "D", "2": "E", "3": "F", "4": "C",
 };
 
 export const CONTROL_CODES = {

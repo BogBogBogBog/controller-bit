@@ -24,7 +24,7 @@ import { controlLabel, ALIAS_BY_CONTROL, CONTROL_IDS } from "../src/js/bindings.
  * The right cluster keeps its C/D/E/F aliases. */
 const EXPECTED = {
     A: "\u25B2", B: "\u25BC", C: "\u25C0", D: "\u25B6",
-    "1": "C", "2": "D", "3": "E", "4": "F",
+    "1": "D", "2": "E", "3": "F", "4": "C",
 };
 
 test("ALIAS: every button in every layout carries the position-locked alias", () => {
@@ -51,7 +51,7 @@ test("ALIAS: controlLabel reads '<glyph> (X)' so settings rows still map to firm
     /* v2.6.2: the label leads with the same glyph the stage draws, so a row and
      * a button name the same thing. The protocol letter stays in parentheses. */
     assert.equal(controlLabel("A"), "\u25B2 (A)");
-    assert.equal(controlLabel("3"), "E (3)");
+    assert.equal(controlLabel("3"), "F (3)");
     for (const [id, alias] of Object.entries(ALIAS_BY_CONTROL)) {
         assert.equal(controlLabel(id), `${alias} (${id})`);
     }
