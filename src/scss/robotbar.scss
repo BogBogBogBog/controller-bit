@@ -168,6 +168,8 @@ body.multi-robot .robot-grid:not([hidden]) { display: flex; }
 
 .robot-connect-btn,
 .robot-profile-delete,
+.robot-profile-new,
+.robot-profile-rename,
 .robot-remove-btn {
     background: var(--bg-base);
     color: var(--fg-z1);
@@ -184,6 +186,9 @@ body.multi-robot .robot-grid:not([hidden]) { display: flex; }
 
 .robot-connect-btn { margin-left: auto; }
 .robot-profile-delete { color: var(--danger); }
+/* New/Rename are secondary actions: same shape, muted, so the profile select
+ * stays the visual focus of the row. */
+.robot-profile-new, .robot-profile-rename { color: var(--fg-base); }
 
 /* body: vertical stack, roomy */
 .robot-card-body {

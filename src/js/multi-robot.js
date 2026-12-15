@@ -20,7 +20,7 @@ import { createExternalInput } from "./external-input.js";
 import * as controller from "./controller.js";
 import {
     listProfiles, getProfileForSlot, setProfileForSlot, deleteProfile,
-    getProfile, saveProfile,
+    getProfile, saveProfile, createProfile, renameProfile,
     controlForButton, controlsForDirection,
 } from "./profiles.js";
 import * as bindings from "./bindings.js";import {
@@ -167,6 +167,41 @@ function renderCard(slot) {
         notif_info(`${slot.name} now uses profile "${profSel.value}".`);
     });
     profileRow.appendChild(profSel);
+    /* New + Rename. The card could previously only pick or delete, so the
+     * profile list was whatever migration produced and could never grow. */
+    const newBtn = el("button", "robot-profile-new", "New");
+    newBtn.type = "button";
+    newBtn.title = "Create a profile with default bindings";
+    newBtn.addEventListener("click", () => {
+        const name = window.prompt("Name for the new profile:", "Profile 2");
+        if (name === null) { return; }
+        const created = createProfile(name);
+        if (!created) {
+            notif_warn("That profile name is empty, too long, or already in use.");
+            return;
+        }
+        setProfileForSlot(slot.id, created);
+        notif_info(`${slot.name} now uses the new profile "${created}".`);
+        renderAll();
+    });
+    profileRow.appendChild(newBtn);
+
+    const renameBtn = el("button", "robot-profile-rename", "Rename");
+    renameBtn.type = "button";
+    renameBtn.title = "Rename this profile";
+    renameBtn.addEventListener("click", () => {
+        const current = profSel.value;
+        const name = window.prompt("New name for this profile:", current);
+        if (name === null || name.trim() === current) { return; }
+        if (renameProfile(current, name.trim())) {
+            notif_info(`Profile "${current}" renamed to "${name.trim()}".`);
+            renderAll();
+        } else {
+            notif_warn("That name is empty, already used, or invalid.");
+        }
+    });
+    profileRow.appendChild(renameBtn);
+
     const delBtn = el("button", "robot-profile-delete", "Delete");
     delBtn.type = "button";
     delBtn.title = "Delete this profile";

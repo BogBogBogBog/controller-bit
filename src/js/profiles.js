@@ -95,6 +95,31 @@ export function saveProfile(name, data) {
     return true;
 }
 
+/**
+ * Create a NEW profile with default bindings.
+ *
+ * Separate from saveProfile so the UI cannot silently overwrite an existing
+ * profile by reusing a name. Returns the trimmed name on success, or null when
+ * the name is empty, a duplicate, or absurdly long.
+ */
+export function createProfile(name) {
+    const clean = typeof name === "string" ? name.trim() : "";
+    if (!clean || clean.length > 40) { return null; }
+    const all = readJSON(PROFILES_KEY) || {};
+    if (Object.prototype.hasOwnProperty.call(all, clean)) { return null; }
+    all[clean] = blankProfile();
+    writeJSON(PROFILES_KEY, all);
+    return clean;
+}
+
+/** True when `name` is a usable, unused profile name. Drives UI enablement. */
+export function canCreateProfile(name) {
+    const clean = typeof name === "string" ? name.trim() : "";
+    if (!clean || clean.length > 40) { return false; }
+    const all = readJSON(PROFILES_KEY) || {};
+    return !Object.prototype.hasOwnProperty.call(all, clean);
+}
+
 export function deleteProfile(name) {
     migrateLegacy();
     const all = readJSON(PROFILES_KEY) || {};
