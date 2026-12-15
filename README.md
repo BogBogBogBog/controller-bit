@@ -33,6 +33,8 @@ Open **https://bogbogbogbog.github.io/controller-bit/** in Google Chrome or
 Microsoft Edge, press **CONNECT**, and pick your micro:bit. Buttons then
 send events to the paired micro:bit.
 
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each release.
+
 **External controller:** open Settings (gear icon) and scroll to *External
 controller*. Press any button on your pad — it appears in the list. Use
 *Rebind* to assign any physical button to any micro:bit button; bindings

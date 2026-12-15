@@ -144,6 +144,19 @@ if (!DRY_RUN) {
         // copy dist/** into the worktree
         fs.cpSync(distDir, WORKTREE_DIR, { recursive: true });
 
+        // Docs GitHub renders at the branch root. The worktree is wiped above,
+        // so anything not copied every deploy disappears - these must be part
+        // of the deploy or the repository page goes blank.
+        const DOCS = [
+            ["docs/gh-pages-README.md", "README.md"],
+            ["CHANGELOG.md", "CHANGELOG.md"],
+        ];
+        for (const [from, to] of DOCS) {
+            const src = path.join(ROOT, from);
+            if (!fs.existsSync(src)) { continue; }
+            fs.copyFileSync(src, path.join(WORKTREE_DIR, to));
+        }
+
         git(["-C", WORKTREE_DIR, "add", "-A"]);
         const version = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
         const hasStaged = git(["-C", WORKTREE_DIR, "status", "--porcelain"]).length > 0;
@@ -161,6 +174,7 @@ if (!DRY_RUN) {
 } else {
     const files = fs.readdirSync(distDir);
     console.log(`  would commit ${files.length} entries from dist/: ${files.join(", ")}`);
+    console.log(`  would also publish: README.md (from docs/gh-pages-README.md), CHANGELOG.md`);
     console.log(`  would push --force-with-lease origin ${branch}`);
 }
 

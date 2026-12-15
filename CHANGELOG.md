@@ -3,6 +3,83 @@
 All notable changes to controller-bit. Versions follow semantic versioning;
 each shipped version also lands on GitHub Pages.
 
+## [2.6.3] - 2026-12-14 — what only looking at the screen could find
+
+The impeccable engine installed once the sandbox stopped blocking it, so these
+were found by **rendering the app and looking at it** — every one of them was
+invisible to a green test suite.
+
+### Fixed
+- **The stage was unusable on a phone.** `getX()` and the button radius both
+  used `getScaleY` — the *height* scale — so on a 390×844 screen every control
+  was 20% of the canvas height (169px across) and the left/right clusters ran
+  off both edges. A single `getScale()` (`min(scaleX, scaleY)`) now drives
+  geometry: landscape stays height-driven, portrait is width-constrained.
+- **Every button drew two secondary labels.** The alias layer drew the protocol
+  letter beneath the alias, and the older alt-text block drew its own glyph in
+  the same spot — `C` over `1`, `▲` over `A`, which read as a rendering fault.
+  One sub-label at a time; the protocol letter wins because it carries the
+  firmware mapping.
+- **The disconnected helper card covered the controls.** It floated at
+  `bottom: 110px`, hiding the lower d-pad — the hint obscured the very buttons
+  the user was about to press. Moved to the top band, and the duplicate CONNECT
+  beneath it is hidden while the card is up.
+- **The settings dialog let the canvas bleed through.** Background was
+  `--bg-glass` (72% alpha), so a blurred grid of control shapes showed behind
+  the text. Opaque `--bg-z1` now.
+- **The Bindings table listed the number pad before the d-pad.** `CONTROL_IDS`
+  came from `Object.keys(CONTROL_CODES)`, and JavaScript orders integer-like
+  keys first regardless of declaration order — so rows read `1,2,3,4` then
+  `A,B,C,D`. Now an explicit array, and rows use their aliases (`Up (A)`,
+  `C (1)`) so a row and a button name the same thing.
+
+### Test notes
+- `userflows` UF16 had been passing **by accident**: it clicked the first
+  direction chip, which was `1` only because of the ordering bug, and `1`
+  happened to be unbound. With the order fixed, the first chip is the sector's
+  only binding — the app correctly refuses to unbind it, and the old assertion
+  failed. The test now picks an unbound chip and explains why.
+- 200 assertions, 41 files, all green.
+
+## [2.6.2] - 2026-12-14 — five UI/UX fixes
+
+### Fixed
+- **Settings overlapped the footer.** `.content` had both `flex: 1` and
+  `height: 100%`; in a flex column the percentage resolves against the parent's
+  height, not the leftover space, so the pane overflowed the dialog.
+- **Bindings vanished in Multi-Robot mode.** `initMultiRobot()` hid
+  `#section-controller`, which the 2.6.0 topic split had turned into the
+  *Bindings* pane. It now hides the global pad settings instead. Worse, even
+  when visible the tables edited one global set while each robot resolved input
+  from its own profile — so edits went nowhere. The pane now edits the active
+  robot's profile and says whose it is.
+- **The robot-card face ran alongside the card's own lamp.** The 5×5 dot-matrix
+  face duplicated the `.robot-dot` in the title row; the face is gone.
+
+### Added
+- **Arrow aliases and a Raw/Alias label mode.** The four direction buttons show
+  `▲ ▼ ◀ ▶`; a Layout-pane selector switches every control between **Alias**
+  (arrows / C-D-E-F, protocol letter small beneath) and **Raw** (A-B-C-D /
+  1-2-3-4 only).
+- **A design scale.** The stylesheet used 13 spacing values, 8 radii and 11 font
+  sizes, so surfaces read as pages stapled together. Added `--space-{1..6}`
+  (4px grid), `--radius-{sm,md,lg}` and `--text-{xs..xl}` (1.25 ratio), and
+  normalised every literal. A test now fails the build on any off-scale value.
+
+## [2.6.1] - 2026-12-13 — the blank-page fix
+
+### Fixed
+- **An unclosed `<div>` made the whole app render blank.** Adding
+  `.settings-body` left one tag open, so the HTML parser treated every following
+  top-level element as a child of `.settings-dialog` — the canvas wrapper, the
+  status line, the connect buttons. The dialog is `display: none`, so all of it
+  disappeared: a black page with only the title and the gear.
+- Why nothing caught it: every test queried by selector, and a swallowed element
+  still answers `querySelector`. The suite was green while the app was
+  unusable. New `tests/structure.test.mjs` parses the built HTML and requires
+  each major region to be a **direct child of `<body>`** — parentage, not
+  presence, which is what makes it able to fail.
+
 ## [2.6.0] - 2026-12-13 — mono themes, readable controls, two-pane settings
 
 The app stops looking like a generic dashboard. Three coupled changes, one
