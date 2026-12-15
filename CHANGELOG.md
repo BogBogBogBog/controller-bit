@@ -3,6 +3,24 @@
 All notable changes to controller-bit. Versions follow semantic versioning;
 each shipped version also lands on GitHub Pages.
 
+## [2.6.4] - 2026-12-15 � number-pad aliases corrected
+
+### Fixed
+- **The number-pad aliases were mapped to the wrong buttons.** The four round
+  buttons were labelled by their own sequence (`1`→C, `2`→D, `3`→E,
+  `4`→F), which put the letters in the same order as the protocol digits and
+  read as if nothing had been relabelled. They now follow the physical
+  arrangement the user reads at a glance:
+
+  | button | alias |
+  |---|---|
+  | `1` (top) | **D** |
+  | `2` (bottom) | **E** |
+  | `3` (left) | **F** |
+  | `4` (right) | **C** |
+
+  Updated in `ALIAS_BY_CONTROL`, every layout, and both alias test suites.
+
 ## [2.6.3] - 2026-12-14 — what only looking at the screen could find
 
 The impeccable engine installed once the sandbox stopped blocking it, so these
